@@ -356,6 +356,20 @@ function FourSeasonsLayer(props) {
     return document.querySelector("[data-conversation-content]") || document.querySelector("main");
   }, []);
 
+  /* The accumulated drift may grow below the composer, never over its bottom
+     edge. Read the card that actually owns the input box; fall back through
+     the composer seats only when it is absent. */
+  var getPileBottom = React.useCallback(function () {
+    var card = document.querySelector("[data-composer-card]")
+      || document.querySelector("[data-composer-seat]")
+      || document.querySelector("[data-composer-input]");
+    if (!card) return null;
+    var rect = card.getBoundingClientRect();
+    if (!rect || rect.width <= 8 || rect.height <= 8) return null;
+    if (rect.bottom <= 0 || rect.top >= window.innerHeight) return null;
+    return rect.bottom;
+  }, []);
+
 
   /* The canvas is always mounted: there is no master switch any more, so the
      renderer only has to be rebuilt when reduced-motion changes. */
@@ -365,7 +379,8 @@ function FourSeasonsLayer(props) {
     var renderer = engine.createRenderer({
       canvas: canvas,
       getConfig: function () { return configRef.current; },
-      getTextTarget: getTextTarget
+      getTextTarget: getTextTarget,
+      getPileBottom: getPileBottom
     });
     rendererRef.current = renderer;
     LIVE_RENDERER.current = renderer;
