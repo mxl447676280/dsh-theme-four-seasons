@@ -31,8 +31,13 @@
 
 ## 安装
 
-> `dsh-theme-four-seasons` **尚未发布到 npm registry**；下面第一条命令只在包发布后可用。
-> 当前请使用本地目录、tarball 或 GitHub 源码安装。
+推荐从 npm 安装：
+
+```bash
+dsh plugin add dsh-theme-four-seasons
+```
+
+也可以从本地目录、tarball 或 GitHub 安装。
 
 ### 1. 本地目录（开发／试用首选）
 
@@ -63,14 +68,6 @@ dsh plugin add github:mxl447676280/dsh-theme-four-seasons
 
 安装前确认仓库已提交 `lib/client.js`；安装后会链接到 profile 的依赖目录。
 如果界面没有立即刷新，重启 DSH。
-
-### 4. npm 安装（仅发布后）
-
-发布后可使用：
-
-```bash
-dsh plugin add dsh-theme-four-seasons
-```
 
 安装完成后，设置中应出现「四季」，输入框左侧应出现季节快捷图标。
 未立即出现时请重启 DSH。
