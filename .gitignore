@@ -1,0 +1,13 @@
+# Design-stage artifacts: mockups, screenshots and generator scripts.
+# They are useful while iterating and must not ship with the plugin.
+design/
+shots/
+
+# Build inputs are committed on purpose so the tarball needs no build step,
+# but node_modules never is.
+node_modules/
+
+*.tgz
+
+# macOS metadata
+.DS_Store

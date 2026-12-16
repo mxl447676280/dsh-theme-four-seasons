@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Four seasons">
+  <defs>
+    <linearGradient id="spring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F4A6C0"/><stop offset="1" stop-color="#E8718F"/>
+    </linearGradient>
+    <linearGradient id="summer" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8FD98A"/><stop offset="1" stop-color="#4CAF50"/>
+    </linearGradient>
+    <linearGradient id="autumn" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F0B860"/><stop offset="1" stop-color="#D2703A"/>
+    </linearGradient>
+    <linearGradient id="winter" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#A8D4F0"/><stop offset="1" stop-color="#5B9BD5"/>
+    </linearGradient>
+  </defs>
+  <!-- Four quadrant petals meeting at the centre: one season per corner. -->
+  <path d="M64 64 C64 34 46 14 20 14 C20 40 40 64 64 64 Z" fill="url(#spring)"/>
+  <path d="M64 64 C94 64 114 46 114 20 C88 20 64 40 64 64 Z" fill="url(#summer)"/>
+  <path d="M64 64 C64 94 46 114 20 114 C20 88 40 64 64 64 Z" fill="url(#autumn)"/>
+  <path d="M64 64 C94 64 114 82 114 108 C88 108 64 88 64 64 Z" fill="url(#winter)"/>
+  <circle cx="64" cy="64" r="6" fill="#FFFFFF" fill-opacity="0.9"/>
+</svg>

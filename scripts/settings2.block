@@ -1,0 +1,73 @@
+
+/* Big header switch for the master toggle. */
+function HeaderSwitch(props) {
+  var on = props.value;
+  return h('div', { style: headerSwitchStyle },
+    h('div', null,
+      h('div', { style: { fontSize: '14px', fontWeight: 600 } }, '四季特效'),
+      h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, #888)', marginTop: '1px' } }, on ? '已开启' : '已关闭')),
+    h('button', {
+      type: 'button', role: 'switch', 'aria-checked': on ? 'true' : 'false',
+      onClick: function () { props.onChange(!on); },
+      style: { position: 'relative', width: '44px', height: '24px', borderRadius: '999px', border: 'none', cursor: 'pointer', background: on ? 'var(--dsw-alias-state-business-primary, #4d6bfe)' : 'var(--dsw-alias-border-l2, rgba(128,128,128,.4))', transition: 'background .15s' }
+    }, h('span', { style: { position: 'absolute', top: '3px', left: on ? '23px' : '3px', width: '18px', height: '18px', borderRadius: '50%', background: '#fff', transition: 'left .15s', boxShadow: '0 1px 3px rgba(0,0,0,.3)' } })));
+}
+
+function resolveSeasonKey(config) {
+  if (config.season !== 'auto') return config.season;
+  return engine.seasonForDate(new Date());
+}
+
+function ConfigSections(props) {
+  var value = props.value || {};
+  var onChange = props.onChange;
+  /* Default tab follows the currently effective season: straight into its
+     overrides when the page opens on a configured season. */
+  var seasonKey = resolveSeasonKey(value);
+  var initial = ['spring', 'summer', 'autumn', 'winter'].indexOf(seasonKey) >= 0 ? 'season' : 'basic';
+  var [tab, setTab] = React.useState(initial);
+  var [seasonTab, setSeasonTab] = React.useState(seasonKey);
+
+  var cap = seasonTab.charAt(0).toUpperCase() + seasonTab.slice(1);
+  var hasOverrides = ['Density', 'Opacity', 'PileSpeed', 'ClearAt', 'ActorSpeed'].some(function (suf) { return (value[seasonTab + suf] || 0) > 0; });
+
+  return h('div', null,
+    /* main tab row */
+    h('div', { style: tabRowStyle }, TABS.map(function (key) {
+      return h('button', { key: key, type: 'button', style: tabStyle(tab === key), onClick: function () { setTab(key); } }, TAB_LABELS[key]);
+    })),
+
+    tab === 'basic' ? h('div', { style: cardStyle }, basicFields().map(function (field) {
+      return h(ConfigRow, { key: field.key, field: field, value: value[field.key], onChange: onChange });
+    })) : null,
+
+    tab === 'season' ? h('div', null,
+      h('div', { style: { display: 'flex', gap: '8px', margin: '12px 0 4px', justifyContent: 'center' } }, SEASON_META.map(function (meta) {
+        var active = seasonTab === meta.key;
+        var perSeasonUsed = ['Density', 'Opacity', 'PileSpeed', 'ClearAt', 'ActorSpeed'].some(function (suf) { return (value[meta.key + suf] || 0) > 0; });
+        return h('button', {
+          key: meta.key, type: 'button',
+          style: seasonTabStyle(active),
+          onClick: function () { setSeasonTab(meta.key); }
+        },
+          h('span', { style: seasonGlyphStyle }, meta.glyph),
+          h('span', { style: seasonTabLabelStyle(active) }, meta.label),
+          h('span', { style: overrideBadgeStyle(perSeasonUsed) }, perSeasonUsed ? '已自定义' : '全局'));
+      })),
+      h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '10px 2px 0' } },
+        h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary, #888)' } },
+          SEASON_META.filter(function (m) { return m.key === seasonTab; }).map(function (m) { return m.label + '季特效强度'; })),
+        h('span', { style: overrideBadgeStyle(hasOverrides) }, hasOverrides ? '已覆盖' : '跟随全局')),
+      h('div', { style: cardStyle }, fieldsForSeason(seasonTab).map(function (field) {
+        return h(ConfigRow, { key: field.key, field: field, value: value[field.key], onChange: onChange });
+      }))) : null,
+
+    tab === 'advanced' ? h('div', null, advancedGroups().map(function (group) {
+      return h('div', { key: group.title },
+        h('div', { style: groupTitleStyle }, group.title),
+        h('div', { style: cardStyle }, group.fields.map(function (field) {
+          return h(ConfigRow, { key: field.key, field: field, value: value[field.key], onChange: onChange });
+        })));
+    })) : null
+  );
+}

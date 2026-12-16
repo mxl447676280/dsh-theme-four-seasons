@@ -1,0 +1,64 @@
+{
+  "name": "dsh-theme-four-seasons",
+  "version": "0.3.0",
+  "description": "四季环境特效与主题皮肤：春樱、夏萤、秋枫、冬雪。皮肤通过官方 theme token 体系生效，覆盖页面、卡片、对话气泡与输入框，不改布局。",
+  "type": "module",
+  "keywords": ["dsh", "dsh-plugin", "theme", "season", "skin", "particles"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mxl447676280/dsh-theme-four-seasons.git"
+  },
+  "homepage": "https://github.com/mxl447676280/dsh-theme-four-seasons#readme",
+  "bugs": { "url": "https://github.com/mxl447676280/dsh-theme-four-seasons/issues" },
+  "main": "lib/index.js",
+  "files": [
+    "lib/",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./assets/*": "./lib/assets/*",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-theme"
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=22",
+    "dsh": ">=0.2.2-rc.1 <0.4.0-0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": "~3.19.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/schemastery": "~3.19.0"
+  },
+  "scripts": {
+    "build": "node scripts/build-client.mjs",
+    "validate": "node ../.dsh/skills/dsh-plugin-dev/scripts/validate-plugin.mjs .",
+    "verify:appearance": "node scripts/verify-host-appearance.cjs",
+    "verify:palette": "node scripts/verify-palette-contrast.cjs",
+    "verify:tokens": "node scripts/verify-token-coverage.cjs"
+  },
+  "license": "MIT"
+}

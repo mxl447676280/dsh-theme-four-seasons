@@ -1,0 +1,100 @@
+/* ---------- settings UI: header + three tabs ---------- */
+
+var SEASON_META = [
+  { key: 'spring', glyph: '🌸', label: '春' },
+  { key: 'summer', glyph: '🌿', label: '夏' },
+  { key: 'autumn', glyph: '🍁', label: '秋' },
+  { key: 'winter', glyph: '❄', label: '冬' }
+];
+
+function sliderField(key, label, min, max, step, unit, hint) {
+  return { key: key, label: label, kind: 'range', min: min, max: max, step: step, unit: unit || '', hint: hint || '' };
+}
+function switchField(key, label, hint) {
+  return { key: key, label: label, kind: 'switch', hint: hint || '' };
+}
+function selectField(key, label, options, labels, hint) {
+  return { key: key, label: label, kind: 'select', options: options, labels: labels, hint: hint || '' };
+}
+
+var TABS = ['basic', 'season', 'advanced'];
+var TAB_LABELS = { basic: '基础', season: '季节', advanced: '高级' };
+
+function fieldsForSeason(seasonKey) {
+  return [
+    sliderField(seasonKey + 'Density', '数量覆盖', 0, 2, 0.1, '×', '0 = 跟随全局数量'),
+    sliderField(seasonKey + 'Opacity', '透明度覆盖', 0, 1.5, 0.1, '×', '0 = 跟随全局透明度'),
+    sliderField(seasonKey + 'PileSpeed', '堆积速度', 0, 2, 0.1, '×', '0 = 跟随全局；此季雪堆积多快'),
+    sliderField(seasonKey + 'ClearAt', '清场阈值', 0, 2, 0.1, '×', '0 = 跟随全局；越小越常清'),
+    sliderField(seasonKey + 'ActorSpeed', '清场角色速度', 0, 2, 0.1, '×', '0 = 跟随全局')
+  ];
+}
+
+function basicFields() {
+  return [
+    selectField('season', '季节', ['auto', 'spring', 'summer', 'autumn', 'winter'], SEASON_LABELS),
+    sliderField('densityScale', '数量', 0.3, 2, 0.1, '×', '所有季节的默认数量'),
+    sliderField('opacityScale', '透明度', 0.3, 1.5, 0.1, '×', '所有季节的默认透明度'),
+    switchField('typingEffect', '打字溅射'),
+    switchField('showQuickEntry', '对话页快捷入口'),
+    switchField('accumulation', '底部堆积', '关掉后粒子只飘落不堆积')
+  ];
+}
+
+function advancedGroups() {
+  return [
+    { title: '粒子系统', fields: [
+      sliderField('maxParticles', '粒子最大数量', 20, 300, 10, ''),
+      sliderField('drawBudget', '单帧最大绘制数', 50, 300, 10, ''),
+      sliderField('farPercent', '远景占比', 0, 100, 5, '%'),
+      sliderField('midPercent', '中景占比', 0, 100, 5, '%'),
+      sliderField('farParallax', '远景视差', 0, 3, 0.1, '×')
+    ] },
+    { title: '运动', fields: [
+      sliderField('fallSpeed', '基准下落速度', 0.3, 3, 0.1, '×'),
+      sliderField('swayAmount', '摆动幅度', 0, 100, 5, '%'),
+      sliderField('traceGrowth', '痕迹增长率', 0.2, 3, 0.1, '×')
+    ] },
+    { title: '布局与无障碍', fields: [
+      selectField('scope', '作用范围', ['safe', 'full', 'conversation'], { safe: '全屏（正文区淡化）', full: '全屏', conversation: '仅对话区' }),
+      sliderField('safeStrength', '安全区强度', 0, 100, 5, '%'),
+      selectField('overlayPolicy', '弹窗层级', ['avoid', 'below', 'above'], { avoid: '智能避让', below: '压在弹窗下', above: '盖在弹窗上' }),
+      selectField('reducedMotion', '减少动态', ['system', 'force', 'ignore'], { system: '跟随系统', force: '强制减少', ignore: '忽略' })
+    ] },
+    { title: '性能', fields: [
+      sliderField('degradeFps', '低帧率降级阈值', 15, 60, 1, 'fps'),
+      sliderField('sampleInterval', '采样间隔', 200, 2000, 50, 'ms')
+    ] }
+  ];
+}
+
+var headerSwitchStyle = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 0 12px' };
+var tabRowStyle = { display: 'flex', gap: '4px', borderBottom: '1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.2))', marginBottom: '4px' };
+function tabStyle(active) {
+  return {
+    padding: '8px 14px', fontSize: '13px', cursor: 'pointer', userSelect: 'none', border: 'none', background: 'transparent',
+    color: active ? 'var(--dsw-alias-state-business-primary, #4d6bfe)' : 'var(--dsw-alias-label-secondary, #888)',
+    fontWeight: active ? 600 : 400,
+    borderBottom: '2px solid ' + (active ? 'var(--dsw-alias-state-business-primary, #4d6bfe)' : 'transparent'),
+    marginBottom: '-1px', font: 'inherit'
+  };
+}
+function seasonTabStyle(active) {
+  return {
+    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px',
+    padding: '8px 6px 6px', borderRadius: '10px', cursor: 'pointer', border: 'none', font: 'inherit',
+    background: active ? 'color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 12%, transparent)' : 'transparent',
+    outline: active ? '1px solid var(--dsw-alias-state-business-primary, #4d6bfe)' : '1px solid transparent'
+  };
+}
+var seasonGlyphStyle = { fontSize: '18px', lineHeight: '1' };
+function seasonTabLabelStyle(active) {
+  return { fontSize: '11px', color: active ? 'var(--dsw-alias-state-business-primary, #4d6bfe)' : 'var(--dsw-alias-label-secondary, #888)' };
+}
+var groupTitleStyle = { fontSize: '12px', fontWeight: 600, color: 'var(--dsw-alias-label-secondary, #888)', margin: '14px 0 2px' };
+var cardStyle = { border: '1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.2))', borderRadius: '10px', padding: '4px 14px', marginTop: '8px' };
+function overrideBadgeStyle(used) {
+  return { fontSize: '10px', padding: '1px 7px', borderRadius: '999px',
+    background: used ? 'var(--dsw-alias-state-business-primary, #4d6bfe)' : 'var(--dsw-alias-border-l2, rgba(128,128,128,.3))',
+    color: used ? '#fff' : 'var(--dsw-alias-label-tertiary, #999)' };
+}

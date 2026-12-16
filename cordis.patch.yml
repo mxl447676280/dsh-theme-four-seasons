@@ -1,0 +1,4 @@
+- insert:
+    - id: four-seasons
+      name: dsh-theme-four-seasons
+      config: {}

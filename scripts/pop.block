@@ -1,0 +1,146 @@
+/* ---------- composer quick entry ---------- */
+
+var SEASON_ORDER = ['auto', 'spring', 'summer', 'autumn', 'winter'];
+var SEASON_GLYPH = { auto: '\u274B', spring: '\uD83C\uDF38', summer: '\uD83C\uDF3F', autumn: '\uD83C\uDF41', winter: '\u2744' };
+
+var iconBtnStyle = function (open) {
+  return {
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    width: '26px', height: '26px', borderRadius: '8px', cursor: 'pointer',
+    fontSize: '14px', lineHeight: '1', border: 'none',
+    background: open ? 'var(--dsw-alias-state-business-primary, #4d6bfe)' : 'transparent',
+    color: 'inherit', opacity: open ? 1 : 0.7,
+    transition: 'opacity .15s, background .15s'
+  };
+};
+
+var popCardStyle = function (dark) {
+  return {
+    position: 'absolute', bottom: 'calc(100% + 10px)', left: '50%', transform: 'translateX(-50%)',
+    width: '232px', padding: '14px', borderRadius: '12px',
+    background: dark ? 'rgba(24,26,32,0.97)' : 'rgba(255,255,255,0.98)',
+    boxShadow: '0 6px 24px rgba(0,0,0,0.22), 0 0 0 1px rgba(128,128,128,0.16)',
+    backdropFilter: 'blur(8px)', pointerEvents: 'auto', zIndex: 1300
+  };
+};
+
+var popTitleStyle = { fontSize: '12px', fontWeight: 600, color: 'var(--dsw-alias-label-primary, inherit)', margin: '0 0 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' };
+var popRowStyle = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '5px 0', fontSize: '12px', color: 'var(--dsw-alias-label-secondary, #888)' };
+var popGridStyle = { display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '6px', margin: '10px 0 12px' };
+
+var seasonCellStyle = function (active) {
+  return {
+    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px',
+    padding: '6px 0 4px', borderRadius: '9px', cursor: 'pointer',
+    border: '1px solid ' + (active ? 'var(--dsw-alias-state-business-primary, #4d6bfe)' : 'transparent'),
+    background: active ? 'color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 12%, transparent)' : 'transparent',
+    fontSize: '15px', lineHeight: '1', color: 'inherit', transition: 'background .12s'
+  };
+};
+
+var seasonCellLabelStyle = function (active) {
+  return { fontSize: '9px', color: active ? 'var(--dsw-alias-state-business-primary, #4d6bfe)' : 'var(--dsw-alias-label-tertiary, #999)' };
+};
+
+var popToggleStyle = function (active) {
+  return {
+    position: 'relative', width: '30px', height: '16px', borderRadius: '999px', border: 'none',
+    cursor: 'pointer', background: active ? 'var(--dsw-alias-state-business-primary, #4d6bfe)' : 'var(--dsw-alias-border-l2, rgba(128,128,128,.4))',
+    transition: 'background .15s'
+  };
+};
+
+var popKnobStyle = function (active) {
+  return {
+    position: 'absolute', top: '2px', left: active ? '16px' : '2px', width: '12px', height: '12px',
+    borderRadius: '50%', background: '#fff', transition: 'left .15s', boxShadow: '0 1px 3px rgba(0,0,0,.3)'
+  };
+};
+
+var popSliderStyle = { width: '88px', accentColor: 'var(--dsw-alias-state-business-primary, #4d6bfe)', height: '14px' };
+
+function PopToggle(props) {
+  return h('div', { style: popRowStyle },
+    h('span', null, props.label),
+    h('button', {
+      type: 'button', role: 'switch', 'aria-checked': props.value ? 'true' : 'false',
+      style: popToggleStyle(props.value),
+      onClick: function () { props.onChange(!props.value); }
+    }, h('span', { style: popKnobStyle(props.value) })));
+};
+
+function PopSlider(props) {
+  return h('div', null,
+    h('div', { style: popRowStyle },
+      h('span', null, props.label),
+      h('span', { style: { fontSize: '11px', opacity: 0.75 } }, Math.round(props.value * 10) / 10 + '\u00D7')),
+    h('input', {
+      type: 'range', min: 0.3, max: 2, step: 0.1, value: props.value,
+      style: popSliderStyle,
+      onChange: function (e) { props.onChange(Number(e.target.value)); }
+    }));
+};
+
+function ComposerQuickEntry(props) {
+  var form = useConfigForm(props);
+  var snapshot = useConfigSnapshot(form);
+  var local = useLocalConfig();
+  var remote = (snapshot && snapshot.status === 'ready' ? snapshot.value : null) || {};
+  var config = engine.normalizeConfig(Object.assign({}, engine.DEFAULTS, remote, local));
+  var [open, setOpen] = React.useState(false);
+  var rootRef = React.useRef(null);
+  if (!config.showQuickEntry) return null;
+
+  React.useEffect(function () {
+    if (!open) return undefined;
+    var onDoc = function (e) {
+      if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc, true);
+    return function () { document.removeEventListener('mousedown', onDoc, true); };
+  }, [open]);
+
+  var write = function (key, next) {
+    publishConfig({ [key]: next });
+    if (!form) return;
+    try {
+      var result = form.mutate([{ op: 'set', path: [key], value: next }]);
+      if (result && result.catch) result.catch(function () {});
+    } catch (error) {}
+  };
+
+  var dark = document.body.hasAttribute('data-ds-dark-theme');
+  return h('div', { ref: rootRef, style: { position: 'relative', display: 'inline-flex' } },
+    h('button', {
+      type: 'button', title: '四季特效', 'aria-label': '四季特效设置',
+      'aria-expanded': open ? 'true' : 'false',
+      onClick: function () { setOpen(!open); },
+      style: iconBtnStyle(open)
+    }, SEASON_GLYPH[config.season] || '\u274B'),
+    open ? h('div', { style: popCardStyle(dark) },
+      h('div', { style: popTitleStyle },
+        h('span', null, '四季特效'),
+        h('button', {
+          type: 'button',
+          onClick: function () { setOpen(false); },
+          style: { border: 'none', background: 'transparent', cursor: 'pointer', color: 'inherit', fontSize: '13px', padding: '0 2px', opacity: 0.6 }
+        }, '\u2715')),
+      h('div', { style: popGridStyle }, SEASON_ORDER.map(function (key) {
+        return h('button', {
+          key: key, type: 'button',
+          onClick: function () { write('season', key); },
+          style: seasonCellStyle(config.season === key)
+        },
+          h('span', null, SEASON_GLYPH[key] || '\u274B'),
+          h('span', { style: seasonCellLabelStyle(config.season === key) }, SEASON_LABELS[key] || key));
+      })),
+      h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+        h('div', { style: { height: '1px', background: 'var(--dsw-alias-border-l2, rgba(128,128,128,.2))' } }),
+        PopToggle({ label: '特效开关', value: config.enabled, onChange: function (v) { write('enabled', v); } }),
+        PopToggle({ label: '打字溅射', value: config.typingEffect, onChange: function (v) { write('typingEffect', v); } }),
+        PopToggle({ label: '底部堆积', value: config.accumulation, onChange: function (v) { write('accumulation', v); } }),
+        PopSlider({ label: '密度', value: config.densityScale, onChange: function (v) { write('densityScale', v); } })
+      )
+    ) : null
+  );
+}
