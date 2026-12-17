@@ -47,6 +47,14 @@ function El(tag, options) {
   };
   this.nodeType = 1;
   this.isConnected = true;
+  /* The driver publishes the artwork's per-surface geometry as two CSS custom
+     properties. A minimal stand-in keeps that path exercised headlessly. */
+  this.style = {
+    vars: {},
+    setProperty: function (name, value) { this.vars[name] = String(value); },
+    removeProperty: function (name) { delete this.vars[name]; },
+    getPropertyValue: function (name) { return this.vars[name] || ""; }
+  };
   allElements.push(this);
 }
 El.prototype.appendChild = function (child) { child.parent = this; this.children.push(child); return child; };
@@ -82,16 +90,21 @@ function walkTree(root, visit) {
   for (let i = 0; i < root.children.length; i++) walkTree(root.children[i], visit);
 }
 
-/* Only the selector shapes this code actually uses: #id, [attr], [attr="v"]. */
+/* Only the selector shapes this code actually uses: #id, [attr], [attr="v"]
+   and [attr*="v"]. */
 function matchesSelector(el, selector) {
   const parts = String(selector).split(",").map(function (s) { return s.trim(); });
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
     if (part.charAt(0) === "#") { if (el.id === part.slice(1)) return true; continue; }
-    const m = /^\[([^=\]]+)(?:="([^"]*)")?\]$/.exec(part);
+    const m = /^\[([^\]*=]+)(?:\*?="([^"]*)")?\]$/.exec(part);
     if (!m) continue;
     if (!el.hasAttribute(m[1])) continue;
-    if (m[2] !== undefined && el.getAttribute(m[1]) !== m[2]) continue;
+    if (m[2] !== undefined) {
+      const actual = String(el.getAttribute(m[1]));
+      const contains = part.indexOf('*="') > -1;
+      if (contains ? actual.indexOf(m[2]) === -1 : actual !== m[2]) continue;
+    }
     return true;
   }
   return false;
@@ -141,6 +154,7 @@ frame.appendChild(overlay);
 
 const scheduled = [];
 const observers = [];
+const resizeObservers = [];
 
 const documentStub = {
   body: body,
@@ -181,6 +195,18 @@ const sandbox = {
   requestAnimationFrame: function () { return 0; }, cancelAnimationFrame: function () {},
   matchMedia: function () { return { matches: false, addEventListener: function () {}, removeEventListener: function () {} }; },
   navigator: { userAgent: "node" }, devicePixelRatio: 1,
+  /* The driver watches tagged surfaces so a growing composer re-takes its
+     geometry. The stub records observers so the test can assert they are
+     disconnected on stop(). */
+  ResizeObserver: function (callback) {
+    this.callback = callback;
+    this.observed = new Set();
+    this.observe = function (el) { this.observed.add(el); };
+    this.unobserve = function (el) { this.observed.delete(el); };
+    this.disconnect = function () { this.observed.clear(); this.disconnected = true; };
+    resizeObservers.push(this);
+  },
+  Set: Set,
   MutationObserver: function (callback) {
     this.callback = callback;
     this.observe = function (target, options) { this.target = target; this.options = options; observers.push(this); };
@@ -319,9 +345,68 @@ artworkObserver.callback([{ type: "childList", addedNodes: [collapsedRoot] }]);
 flushScheduled();
 check("新内层根接管 sidebar-root", tagOf(collapsedRoot) === "sidebar-root", String(tagOf(collapsedRoot)));
 
-console.log("\nG. 卸载后标记与样式节点全部清除");
+console.log("\nG. 每个打标表面都拿到同一张视口图的偏移（拼接缝回归）");
+/* background-attachment:fixed resolves against the nearest ancestor that is a
+   containing block for fixed descendants, not against the viewport. The
+   composer seat (will-change: transform) and the animating sidebar column are
+   both such ancestors, so each drew its own copy of the picture and the three
+   regions met on hard rectangular edges. The fix publishes the geometry
+   explicitly, so every tagged surface must now agree on one viewport-sized
+   image and on the offset that puts it in the same place. */
+const geomTargets = [sidebarCol, mainCol, composerSeat];
+const sizes = geomTargets.map(function (el) { return el.style.getPropertyValue("--dsh-four-seasons-art-size"); });
+const positions = geomTargets.map(function (el) { return el.style.getPropertyValue("--dsh-four-seasons-art-position"); });
+check("所有表面共用视口尺寸",
+  sizes.every(function (v) { return v === "1280px 800px"; }), JSON.stringify(sizes));
+check("偏移等于元素在视口中的负坐标",
+  positions[0] === "0px 0px" && positions[1] === "-260px 0px" && positions[2] === "-260px -640px",
+  JSON.stringify(positions));
+check("底栏自身不再铺整张图（改由 ::after 带渐隐遮罩）",
+  tagOf(composerSeat) === "composer" && positions[2].indexOf("-640px") > -1,
+  tagOf(composerSeat) + " " + positions[2]);
+
+console.log("\nH. 侧栏渐隐带也参与同一套几何");
+const fadeBand = new El("div", { attrs: { class: "abc123_scrollFade" } });
+fadeBand.rect = { left: 0, top: 776, width: 260, height: 24 };
+sidebarCol.appendChild(fadeBand);
+scheduled.length = 0;
+artworkObserver.callback([{ type: "childList", addedNodes: [fadeBand] }]);
+flushScheduled();
+check("渐隐带拿到视口尺寸",
+  fadeBand.style.getPropertyValue("--dsh-four-seasons-art-size") === "1280px 800px",
+  fadeBand.style.getPropertyValue("--dsh-four-seasons-art-size"));
+check("渐隐带偏移与其位置一致",
+  fadeBand.style.getPropertyValue("--dsh-four-seasons-art-position") === "0px -776px",
+  fadeBand.style.getPropertyValue("--dsh-four-seasons-art-position"));
+
+console.log("\nI. 输入区增高时重新计算几何（ResizeObserver）");
+{
+  /* start() runs once per enable, and the driver disconnects the previous
+     observer on stop(); the live one is therefore the last created. */
+  const ro = resizeObservers.filter(function (o) { return !o.disconnected; }).pop();
+  check("存在几何观察器", !!ro, "count=" + resizeObservers.length);
+  check("观察了带标记的表面", ro && ro.observed.has(composerSeat), "observed=" + (ro ? ro.observed.size : 0));
+  /* Move the seat, as a growing draft does, and fire the observer the way the
+     platform would. */
+  composerSeat.rect = { left: 260, top: 600, width: 1020, height: 200 };
+  ro.callback([]);
+  check("增高后偏移随之更新",
+    composerSeat.style.getPropertyValue("--dsh-four-seasons-art-position") === "-260px -600px",
+    composerSeat.style.getPropertyValue("--dsh-four-seasons-art-position"));
+}
+
+console.log("\nJ. 卸载后标记、几何变量与样式节点全部清除");
 disposers.forEach(function (dispose) { dispose(); });
 check("没有任何残留标记", Object.keys(tags()).length === 0, JSON.stringify(tags()));
+const leftovers = [sidebarCol, mainCol, composerSeat, fadeBand].filter(function (el) {
+  return el.style.getPropertyValue("--dsh-four-seasons-art-size") !== ""
+    || el.style.getPropertyValue("--dsh-four-seasons-art-position") !== "";
+});
+check("几何观察器已断开", resizeObservers.every(function (ro) { return ro.disconnected; }),
+  "observers=" + resizeObservers.length);
+check("几何变量已清空", leftovers.length === 0, "leftovers=" + leftovers.map(function (el) {
+  return el.tagName + ":" + (el.attrs.class || "-") + ":" + el.style.getPropertyValue("--dsh-four-seasons-art-size");
+}).join(","));
 
 console.log("\n" + (failures === 0 ? "全部通过" : failures + " 项失败"));
 process.exit(failures === 0 ? 0 : 1);

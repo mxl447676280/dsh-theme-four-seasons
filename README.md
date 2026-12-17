@@ -58,7 +58,7 @@ dsh plugin add /path/to/dsh-theme-four-seasons   # Windows 用反斜杠路径即
 
 ```bash
 npm pack
-dsh plugin add ./dsh-theme-four-seasons-0.3.1.tgz
+dsh plugin add ./dsh-theme-four-seasons-0.3.2.tgz
 ```
 
 tarball 内含 `lib/client.js`，接收方不需要 Node.js、`npm install` 或构建。
@@ -88,7 +88,9 @@ dsh plugin add github:mxl447676280/dsh-theme-four-seasons
   这里只切换编辑对象，不会改变当前运行的季节。
 
 输入框左侧的快捷入口提供同样的季节选择、页面外观、皮肤开关和最常用的
-逐季滑杆，以及「清理堆积」操作。
+逐季滑杆、当前季节的「打字时溅出」开关，以及「清理堆积」操作。
+「打字时溅出」只影响正在显示的那一季：冬季关掉不会让春樱停止飞溅，
+反之亦然。
 
 ### 配置保存
 
@@ -124,16 +126,27 @@ dsh plugin add github:mxl447676280/dsh-theme-four-seasons
   （`content`、`position`、`inset`、`height` 与 `-webkit-app-region: drag`
   保持宿主原值）。macOS 没有这一套，`.frame` 不会被打标。
 - 会话进行中（`data-phase=active`）宿主给输入区底栏 `[data-composer-seat]`
-  铺了一条从透明渐变到不透明 `--dsw-alias-bg-base` 的 sticky 底栏。它会被
-  单独识别并打标，否则卡片两侧与下方会出现一条与画布不连续的纯色块。
-- 各表面都用 `background-attachment: fixed`，因此共享同一张以视口为基准的
-  连续画面，不会出现接缝或各自裁剪。
+  铺了一条从透明渐变到不透明 `--dsw-alias-bg-base` 的 sticky 底栏，让对话
+  在输入卡片下沿淡出。这块**不直接铺画布**：画布挂到它的 `::after` 上，再用
+  `mask-image` 复刻同一条 36px 渐隐。直接给元素铺图会把宿主的渐变换成一条
+  硬边，看起来像贴了一块矩形背景。
+- 侧栏滚动区底部的渐隐带（`scrollFade`）同理：它以渐变到
+  `--dsw-specific-sidebar-fill` 收尾，画布模式下那是一条纯色带，因此改成
+  用画布加同样的渐隐遮罩。
+- 各表面**不再用 `background-attachment: fixed`**。固定背景是相对「最近的
+  固定定位包含块」解析的，而不是视口：输入区底栏带 `will-change: transform`、
+  侧栏列在动画期间有 transform，二者都会各自解析成一张缩放不同的图，于是
+  三块区域交界处出现矩形接缝。现在改为每块表面显式拿到「视口尺寸」与
+  「负的元素坐标」两个自定义属性，各自显示同一张图的不同部分，不再依赖
+  祖先有没有 transform。
 
 页面皮肤关闭时，画布背景开关会置灰；原选择会保留，重新开启页面皮肤后恢复。
 
 画布的打标完全由 DOM 结构驱动（`data-shell-overlay`、`data-windows-titlebar`、
 `data-composer-seat` 等稳定属性），不依赖宿主带 hash 的 CSS Module 类名；
-宿主升级换了类名也不会失效。深浅色切换不需要插件做任何 JS 工作：
+宿主升级换了类名也不会失效。唯一例外是侧栏的 `scrollFade` 渐隐带：宿主没有
+为它提供 data 属性，只能按类名尾部匹配。若将来改名，那条规则会静默失效，
+表现为侧栏底部重新出现一条纯色带，不会影响其他表面。深浅色切换不需要插件做任何 JS 工作：
 `--dsh-four-seasons-artwork` 以 `{light, dark}` 成对注入，由宿主自行选值。
 
 ## 颜色覆盖范围
