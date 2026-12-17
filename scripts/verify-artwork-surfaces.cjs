@@ -365,19 +365,23 @@ check("底栏自身不再铺整张图（改由 ::after 带渐隐遮罩）",
   tagOf(composerSeat) === "composer" && positions[2].indexOf("-640px") > -1,
   tagOf(composerSeat) + " " + positions[2]);
 
-console.log("\nH. 侧栏渐隐带也参与同一套几何");
+console.log("\nH. 侧栏渐隐带不铺画布（铺了会与列底色叠加成亮带）");
+/* The band sits inside the sidebar, which already paints the artwork plus its
+   translucent tint. Painting the picture again on the band composited it twice
+   and the strip came out lighter than the column above it — the bright
+   rectangle at the bottom of the sidebar. It is now made transparent so the
+   column's own continuous artwork shows through. */
 const fadeBand = new El("div", { attrs: { class: "abc123_scrollFade" } });
 fadeBand.rect = { left: 0, top: 776, width: 260, height: 24 };
 sidebarCol.appendChild(fadeBand);
 scheduled.length = 0;
 artworkObserver.callback([{ type: "childList", addedNodes: [fadeBand] }]);
 flushScheduled();
-check("渐隐带拿到视口尺寸",
-  fadeBand.style.getPropertyValue("--dsh-four-seasons-art-size") === "1280px 800px",
+check("渐隐带不参与几何计算",
+  fadeBand.style.getPropertyValue("--dsh-four-seasons-art-size") === "",
   fadeBand.style.getPropertyValue("--dsh-four-seasons-art-size"));
-check("渐隐带偏移与其位置一致",
-  fadeBand.style.getPropertyValue("--dsh-four-seasons-art-position") === "0px -776px",
-  fadeBand.style.getPropertyValue("--dsh-four-seasons-art-position"));
+check("渐隐带未被几何观察器观察",
+  !(resizeObservers.filter(function (o) { return !o.disconnected; }).pop() || { observed: new Set() }).observed.has(fadeBand));
 
 console.log("\nI. 输入区增高时重新计算几何（ResizeObserver）");
 {

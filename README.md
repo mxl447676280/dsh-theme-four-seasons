@@ -130,9 +130,17 @@ dsh plugin add github:mxl447676280/dsh-theme-four-seasons
   在输入卡片下沿淡出。这块**不直接铺画布**：画布挂到它的 `::after` 上，再用
   `mask-image` 复刻同一条 36px 渐隐。直接给元素铺图会把宿主的渐变换成一条
   硬边，看起来像贴了一块矩形背景。
-- 侧栏滚动区底部的渐隐带（`scrollFade`）同理：它以渐变到
-  `--dsw-specific-sidebar-fill` 收尾，画布模式下那是一条纯色带，因此改成
-  用画布加同样的渐隐遮罩。
+- 侧栏滚动区底部的渐隐带（`scrollFade`）以渐变到不透明的
+  `--dsw-specific-sidebar-fill` 收尾，画布模式下那是一条与页面无关的纯色带。
+  这里**不给它铺画布**：它位于侧栏内部，而侧栏本身已经在画同一张图并叠了
+  自己的半透明 tint，再铺一次会让这条 24px 带比上方列更亮，成为一条横向
+  亮带。现在把它置为透明，让侧栏自己的连续画面透上来。代价是滚动内容与
+  页脚之间不再有渐隐过渡；相比横贯侧栏的亮矩形，这点装饰损失更划算。
+- macOS 的 vibrancy 侧栏实际用 `--dsw-specific-sidebar-tint`（侧栏底色与品牌色
+  混合后再取半透明）绘制，而不是不透明的 `sidebar-fill`。这几个 token 原本
+  没有被季节色板覆盖，于是侧栏底部透出宿主的冷蓝灰，与旁边不透明的季节底色
+  中栏在交界处形成缝。现已把 `sidebar-tint` 与两条 `sidebar-wash` 一并纳入
+  季节色板。
 - 各表面**不再用 `background-attachment: fixed`**。固定背景是相对「最近的
   固定定位包含块」解析的，而不是视口：输入区底栏带 `will-change: transform`、
   侧栏列在动画期间有 transform，二者都会各自解析成一张缩放不同的图，于是
@@ -146,7 +154,9 @@ dsh plugin add github:mxl447676280/dsh-theme-four-seasons
 `data-composer-seat` 等稳定属性），不依赖宿主带 hash 的 CSS Module 类名；
 宿主升级换了类名也不会失效。唯一例外是侧栏的 `scrollFade` 渐隐带：宿主没有
 为它提供 data 属性，只能按类名尾部匹配。若将来改名，那条规则会静默失效，
-表现为侧栏底部重新出现一条纯色带，不会影响其他表面。深浅色切换不需要插件做任何 JS 工作：
+表现为侧栏底部重新出现一条纯色带，不会影响其他表面。
+
+深浅色切换不需要插件做任何 JS 工作：
 `--dsh-four-seasons-artwork` 以 `{light, dark}` 成对注入，由宿主自行选值。
 
 ## 颜色覆盖范围
