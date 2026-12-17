@@ -932,15 +932,22 @@ function ComposerQuickEntry(props) {
           slider('Opacity', 0.1, 1.6, 0.05, '\u00D7')),
         h('div', { className: 'dsh-fs-pair' },
           slider('SkinOpacity', 0, 100, 1, '%')),
-        /* Typing splash, bound to the season on screen. It reads and writes the
-           same <season>TypingEffect boolean the settings page owns, through the
-           engine's single accessor, so the two controls cannot disagree. The
-           switch is per season on purpose: turning the splash off for snow
-           should not silence cherry petals. */
+        /* Typing splash, bound to the season on screen. A slider rather than a
+           switch: its left end is "no splash" and its right end is the full
+           burst, so the same control answers both "is it on" and "how much".
+           The count, the bounds and the old-boolean migration all live in the
+           engine (splashAmount / SPLASH_MAX), so this control and the settings
+           page cannot disagree about what the ends mean. Per season on purpose:
+           turning the splash off for snow must not silence cherry petals. */
         h('div', { className: 'dsh-fs-pair' },
-          PopToggle({
+          PopSlider({
             label: '打字时溅出',
-            value: engine.effectiveFlag(seasonKey, config, 'TypingEffect'),
+            text: (function () {
+              var n = engine.splashAmount(seasonKey, config);
+              return n === 0 ? '关闭' : n + ' 片';
+            })(),
+            value: engine.splashAmount(seasonKey, config),
+            min: 0, max: engine.SPLASH_MAX, step: 1,
             onChange: function (v) { write(seasonKey + 'TypingEffect', v); }
           }))) : null,
       /* Manual clear. The automatic trigger only fires once the floor has
