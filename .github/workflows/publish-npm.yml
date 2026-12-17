@@ -1,3 +1,4 @@
+# Keep this filename in sync with the npm Trusted Publisher configuration.
 name: Publish npm package
 
 on:
