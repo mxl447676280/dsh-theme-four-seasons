@@ -19,9 +19,17 @@ function skinFnStartOf(text) {
   return [a, text.indexOf("\n}", a) + 2];
 }
 const [rs, re] = skinFnStartOf(engineFile);
+/* resolveSkinSeason delegates to switchIsOn and SWITCH_SPECS. */
+const idsStart = engineFile.indexOf("var SEASON_IDS = [");
+const idsEnd = engineFile.indexOf(";", idsStart) + 2;
+const specStart = engineFile.indexOf("var SWITCH_SPECS = {");
+const specEnd = engineFile.indexOf("};", specStart) + 3;
+const switchStart = engineFile.indexOf("function switchIsOn");
+const switchEnd = engineFile.indexOf("\n}", switchStart) + 2;
 const engMod = {};
-new Function("m", seasonsTable + "\n" + engineFile.slice(fnStart, fnEnd) + "\n" + engineFile.slice(rs, re) +
-  "\nm.resolveSkinSeason = resolveSkinSeason; m.seasonForDate = seasonForDate;")(engMod);
+new Function("m", seasonsTable + "\n" + engineFile.slice(fnStart, fnEnd) + "\n" + engineFile.slice(rs, re)
+  + "\n" + engineFile.slice(idsStart, idsEnd) + "\n" + engineFile.slice(specStart, specEnd) + "\n" + engineFile.slice(switchStart, switchEnd)
+  + "\nm.resolveSkinSeason = resolveSkinSeason; m.seasonForDate = seasonForDate; m.switchIsOn = switchIsOn;")(engMod);
 const { resolveSkinSeason, seasonForDate } = engMod;
 
 console.log("== 季节解析 ==");
@@ -54,9 +62,15 @@ let factory = null;
 const listeners = new Set();
 let CONFIG = {};
 const sandbox = {
-  window: { __ModuleLoader__: { load(o) { factory = o.factory; } } },
+  /* The artwork surfaces attach a window resize listener. */
+  window: {
+    __ModuleLoader__: { load(o) { factory = o.factory; } },
+    addEventListener() {}, removeEventListener() {},
+    innerWidth: 1280, innerHeight: 800, devicePixelRatio: 1
+  },
   document: {
-    createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
+    /* The artwork style node is removed on teardown. */
+    createElement: () => ({ style: {}, id: "", textContent: "", setAttribute() {}, getAttribute: () => null, hasAttribute: () => false, removeAttribute() {}, appendChild() {}, remove() {} }),
     head: { appendChild() {}, append() {} },
     body: { appendChild() {}, hasAttribute: () => false },
     getElementById: () => null, querySelector: () => null, querySelectorAll: () => [],

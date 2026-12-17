@@ -9,6 +9,7 @@
 
 - **四季粒子**：春樱、夏萤、秋枫、冬雪各自的飘落物，含远近两层、落地堆积、
   清理角色、打字时从输入框溅出；密度还会跟随当前会话的 token 流速变化。
+  鼠标横向划过底部堆积带会把堆积推开扫走。
 - **页面皮肤**：按季节为页面底色、卡片、对话气泡、输入框、按钮与边框换上
   对应配色，每个季节分别提供浅色与深色两套色板。
 - **画布背景**：把整季景物 SVG 作为背景图叠加在应用框架和左右侧栏上。
@@ -19,6 +20,8 @@
   读写同一份宿主偏好，在插件里切换也会同步宿主设置。
 - **逐季调校**：设置页的「高级」中可为每个季节独立调整数量、大小、速度、
   透明度、堆积与清理、配色浓度以及性能预算。
+- **作用范围**：全屏、正文区淡化、仅对话区三档；「仅对话区」会把粒子、堆积
+  与清理角色一起裁剪到 `[data-conversation-content]` 之内。
 
 ## 环境与兼容性
 
@@ -55,7 +58,7 @@ dsh plugin add /path/to/dsh-theme-four-seasons   # Windows 用反斜杠路径即
 
 ```bash
 npm pack
-dsh plugin add ./dsh-theme-four-seasons-0.3.0.tgz
+dsh plugin add ./dsh-theme-four-seasons-0.3.1.tgz
 ```
 
 tarball 内含 `lib/client.js`，接收方不需要 Node.js、`npm install` 或构建。
@@ -79,6 +82,8 @@ dsh plugin add github:mxl447676280/dsh-theme-four-seasons
 - **基础**：选择季节（自动或固定某一季）、页面皮肤开关、画布背景开关、
   页面外观、粒子作用范围、正文淡化强度、粒子与弹窗层级、减少动态。
   默认季节按月份自动切换：3–5 月春、6–8 月夏、9–11 月秋、12–2 月冬。
+  作用范围三档：「全屏」铺满窗口；「正文淡化」避开文字列；「仅对话区」只在
+  对话面板内绘制。取不到对话面板时自动回退为全屏，不会出现空白。
 - **高级**：顶部先选「正在编辑哪一季」，再调整该季自己的参数。
   这里只切换编辑对象，不会改变当前运行的季节。
 
@@ -111,10 +116,25 @@ dsh plugin add github:mxl447676280/dsh-theme-four-seasons
 只给页面级表面添加 `background-image`，所以宿主对 `background-color`、
 `color-mix()` 和渐变 stop 的使用保持有效。左侧工作区栏按平台处理：
 
-- Windows：在 `--dsw-specific-sidebar-fill` 背景之上叠加画布。
-- macOS：画布替换侧栏的玻璃渐变背景层；关闭画布或改用纯色皮肤会恢复宿主效果。
+- 左侧工作区栏的列元素和内层根元素都会被标记。Windows 上内层根用
+  `--dsw-specific-sidebar-fill` 铺了一层不透明底色，所以它也需要画布；macOS
+  上这一层是透明的，标记会让位给列本身，玻璃与 vibrancy 保持不变。
+- Windows 的顶部标题条由宿主 `.frame` 的上内边距加 `::before` 伪元素绘制，
+  因此画布同时打在 `.frame` 上，并只为伪元素的背景属性追加规则
+  （`content`、`position`、`inset`、`height` 与 `-webkit-app-region: drag`
+  保持宿主原值）。macOS 没有这一套，`.frame` 不会被打标。
+- 会话进行中（`data-phase=active`）宿主给输入区底栏 `[data-composer-seat]`
+  铺了一条从透明渐变到不透明 `--dsw-alias-bg-base` 的 sticky 底栏。它会被
+  单独识别并打标，否则卡片两侧与下方会出现一条与画布不连续的纯色块。
+- 各表面都用 `background-attachment: fixed`，因此共享同一张以视口为基准的
+  连续画面，不会出现接缝或各自裁剪。
 
 页面皮肤关闭时，画布背景开关会置灰；原选择会保留，重新开启页面皮肤后恢复。
+
+画布的打标完全由 DOM 结构驱动（`data-shell-overlay`、`data-windows-titlebar`、
+`data-composer-seat` 等稳定属性），不依赖宿主带 hash 的 CSS Module 类名；
+宿主升级换了类名也不会失效。深浅色切换不需要插件做任何 JS 工作：
+`--dsh-four-seasons-artwork` 以 `{light, dark}` 成对注入，由宿主自行选值。
 
 ## 颜色覆盖范围
 
@@ -136,8 +156,10 @@ dsh plugin add github:mxl447676280/dsh-theme-four-seasons
   元数据，英文界面下设置页与快捷面板仍显示中文。
 - 页面皮肤在界面中按「跟随当前季节／关闭」的开关使用；逐季配色浓淡在「高级」
   中单独调整。
-- 本机验证环境为 macOS；Windows 的侧栏背景处理已写入同一套逻辑，但未在
-  Windows 上实机复测。
+- 「粒子与弹窗层级 → 压在下」使用 `z-index: 900`。粒子层 portal 到
+  `document.body`，若宿主某个浮层的层级低于 900，它仍会盖在那层之上。
+- 本机验证环境为 macOS；Windows 的侧栏、顶部标题条与底部底栏画布已按宿主
+  样式实现并有无头测试覆盖，但**未在 Windows 上实机复测**。
 
 ## 项目结构
 
@@ -166,8 +188,13 @@ npm run build          # 重新生成 lib/client.js
 - 构建会把 `lib/` 下的模块按 marker 内联进 `client.template.js`，生成单一作用域的
   客户端文件，并检查「先用后声明」。`var` 只提升声明不提升赋值，这类问题
   `node --check` 查不出来，构建会直接失败。
-- `npm run verify:palette` 检查色板对比度；`scripts/` 下其他 `verify-*.cjs` /
-  `sim-*.cjs` 为开发期回归与仿真脚本，部分依赖特定 DSH 安装路径或纯 DOM 测试桩。
+- `npm run verify:scripts` 一次跑完全部 `verify-*.cjs`（`verify-token-coverage`
+  需要本机 DSH 安装，缺失时记为 SKIP）。单独入口：
+  `verify:palette`（色板对比度）、`verify:layer`（`shell.overlay` 注入与季节
+  链路）、`verify:artwork`（画布打标：侧栏/标题条/底栏）、`verify:engine`
+  （对话区裁剪与鼠标扫堆积）、`verify:flow`（token 流速采样器）、
+  `verify:appearance`（外观双入口同步）。
+- `scripts/` 下的 `sim-*.cjs` 为开发期仿真脚本，不属于验证套件。
 - 约定：
   - 季节名词只定义在 `client.template.js` 的 `SEASON_META`，其余标签都从它派生。
   - `skin` / `skinStyle` 是字符串枚举而非布尔值；开关映射只定义在

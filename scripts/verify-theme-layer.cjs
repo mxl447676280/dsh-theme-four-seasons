@@ -21,9 +21,15 @@ const fakeTheme = {
 
 let factory = null;
 const sandbox = {
-  window: { __ModuleLoader__: { load(opts) { factory = opts.factory; } } },
+  /* The artwork surfaces attach a window resize listener. */
+  window: {
+    __ModuleLoader__: { load(opts) { factory = opts.factory; } },
+    addEventListener() {}, removeEventListener() {},
+    innerWidth: 1280, innerHeight: 800, devicePixelRatio: 1
+  },
   document: {
-    createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
+    /* The artwork style node is removed on teardown. */
+    createElement: () => ({ style: {}, id: "", textContent: "", setAttribute() {}, getAttribute: () => null, hasAttribute: () => false, removeAttribute() {}, appendChild() {}, remove() {} }),
     head: { appendChild() {}, append() {} },
     body: { appendChild() {}, hasAttribute: () => false, attributes: {} },
     getElementById: () => null,

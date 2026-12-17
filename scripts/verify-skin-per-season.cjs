@@ -22,13 +22,19 @@ new Function("m", helpers + "\nm.skinStrengthFor = skinStrengthFor;")(em);
 const { skinStrengthFor } = em;
 
 console.log("== 浓度解析 ==");
+/* There is no global fallback any more: each season carries its own strength,
+   and 0 means "do not draw this season" rather than "inherit a global value".
+   The cases below pin that contract. */
 let ok = true;
 const cases = [
-  { name: "全局 100，冬季无覆盖", cfg: { skinOpacity: 100, winterSkinOpacity: 0 }, season: "winter", want: 100 },
-  { name: "全局 100，冬季覆盖 40", cfg: { skinOpacity: 100, winterSkinOpacity: 40 }, season: "winter", want: 40 },
-  { name: "全局 70，春季无覆盖", cfg: { skinOpacity: 70, springSkinOpacity: 0 }, season: "spring", want: 70 },
-  { name: "全局 70，春季覆盖 90", cfg: { skinOpacity: 70, springSkinOpacity: 90 }, season: "spring", want: 90 },
-  { name: "秋季覆盖 0（跟随全局）", cfg: { skinOpacity: 55, autumnSkinOpacity: 0 }, season: "autumn", want: 55 }
+  { name: "冬季自身 100", cfg: { winterSkinOpacity: 100 }, season: "winter", want: 100 },
+  { name: "冬季自身 40", cfg: { winterSkinOpacity: 40 }, season: "winter", want: 40 },
+  { name: "春季自身 70", cfg: { springSkinOpacity: 70 }, season: "spring", want: 70 },
+  { name: "春季自身 90", cfg: { springSkinOpacity: 90 }, season: "spring", want: 90 },
+  { name: "秋季自身 0 = 不画", cfg: { autumnSkinOpacity: 0 }, season: "autumn", want: 0 },
+  { name: "缺省按 100", cfg: {}, season: "summer", want: 100 },
+  { name: "越界 140 夹到 100", cfg: { summerSkinOpacity: 140 }, season: "summer", want: 100 },
+  { name: "全局 skinOpacity 不再兜底", cfg: { skinOpacity: 55, autumnSkinOpacity: 0 }, season: "autumn", want: 0 }
 ];
 for (const c of cases) {
   const got = skinStrengthFor(c.season, c.cfg);
@@ -49,9 +55,15 @@ const fakeTheme = {
 
 let factory = null;
 const sandbox = {
-  window: { __ModuleLoader__: { load(o) { factory = o.factory; } } },
+  /* The artwork surfaces attach a window resize listener. */
+  window: {
+    __ModuleLoader__: { load(o) { factory = o.factory; } },
+    addEventListener() {}, removeEventListener() {},
+    innerWidth: 1280, innerHeight: 800, devicePixelRatio: 1
+  },
   document: {
-    createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
+    /* The artwork style node is removed on teardown. */
+    createElement: () => ({ style: {}, id: "", textContent: "", setAttribute() {}, getAttribute: () => null, hasAttribute: () => false, removeAttribute() {}, appendChild() {}, remove() {} }),
     head: { appendChild() {}, append() {} },
     body: { appendChild() {}, hasAttribute: () => false },
     getElementById: () => null, querySelector: () => null, querySelectorAll: () => [],

@@ -100,8 +100,10 @@ function useDarkTheme() {
   var [dark, setDark] = React.useState(read);
   React.useEffect(function () {
     var observer = new MutationObserver(function () { setDark(read()); });
-    observer.observe(document.body, { attributes: true, attributeFilter: ["class", "data-ds-dark-theme", "style"] });
-    if (document.documentElement) observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-ds-theme-source", "style"] });
+    /* No "style" in the filter: an appearance switch rewrites every theme token
+       on body.style, and none of those writes can change the dark flag. */
+    observer.observe(document.body, { attributes: true, attributeFilter: ["class", "data-ds-dark-theme"] });
+    if (document.documentElement) observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-ds-theme-source"] });
     return function () { observer.disconnect(); };
   }, []);
   return dark;
@@ -210,16 +212,27 @@ function useTokenSignal(useProjection) {
 
   React.useEffect(function () {
     var previous = lastCumulative.current;
-    if (previous !== null && cumulative > previous) { pendingDelta.current += cumulative - previous; sampler.update(cumulative - previous, Date.now()); }
+    var at = Date.now();
+    /* The sampler is cumulative-based: it derives the delta itself from the
+       previous cumulative value. Feeding it the delta made rate absurd (and
+       sometimes negative), and passing a timestamp as occupancy pinned
+       occupancy to 1. */
+    if (previous === null) sampler.reset(cumulative, occupancy);
+    else sampler.update(cumulative, occupancy, at);
+    if (previous !== null && cumulative > previous) pendingDelta.current += cumulative - previous;
     lastCumulative.current = cumulative;
-    var next = sampler.evaluate(occupancy, Date.now());
+    var next = sampler.evaluate();
     var idled = next.idle === true;
     var rate = Math.round(next.rate * 10) / 10;
+    /* The delta is consumed on every evaluation: the early return below only
+       suppresses a redundant setState, it must not strand the accumulated
+       delta for the next render to inherit. */
+    var delta = pendingDelta.current;
+    pendingDelta.current = 0;
     if (previous !== null && rate === lastRate.current && idled === lastIdle.current) return;
     lastRate.current = rate;
     lastIdle.current = idled;
-    setSignal({ mult: next.mult, occupancy: occupancy, cumulative: cumulative, rate: rate, delta: pendingDelta.current });
-    pendingDelta.current = 0;
+    setSignal({ mult: next.mult, occupancy: occupancy, cumulative: cumulative, rate: rate, delta: delta });
   }, [cumulative, occupancy, sampler]);
 
   return signal;
@@ -374,12 +387,45 @@ function FourSeasonsLayer(props) {
     renderer.start();
     var onResize = function () { renderer.resize(); };
     window.addEventListener("resize", onResize);
+    /* The host div is pointer-events:none so the effect never eats clicks, so
+       the sweep has to be observed on window and converted to canvas space.
+       The canvas rect is cached: it is fixed to the viewport, so reading it on
+       every pointermove would force a layout read on the hottest input path in
+       the app. It is refreshed on resize, scroll and visibility change. */
+    var canvasRect = canvas.getBoundingClientRect();
+    var measureCanvas = function () { canvasRect = canvas.getBoundingClientRect(); };
+    var onPointerMove = function (event) {
+      renderer.setPointer(event.clientX - canvasRect.left, event.clientY - canvasRect.top, true);
+    };
+    var onPointerLeave = function () { renderer.setPointer(0, 0, false); };
+    /* `pointerleave` is not dispatched to window, so the reliable "pointer left
+       the document" signal is pointerout with an empty relatedTarget. */
+    var onPointerOut = function (event) {
+      if (!event.relatedTarget) onPointerLeave();
+    };
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    window.addEventListener("pointerout", onPointerOut, { passive: true });
+    window.addEventListener("pointercancel", onPointerLeave, { passive: true });
+    window.addEventListener("blur", onPointerLeave);
+    window.addEventListener("scroll", measureCanvas, { passive: true, capture: true });
+    window.addEventListener("resize", measureCanvas);
     var onVisibility = function () {
-      if (document.hidden) renderer.stop();
-      else renderer.start();
+      if (document.hidden) {
+        renderer.stop();
+        onPointerLeave();
+      } else {
+        measureCanvas();
+        renderer.start();
+      }
     };
     document.addEventListener("visibilitychange", onVisibility);
     return function () {
+      window.removeEventListener("resize", measureCanvas);
+      window.removeEventListener("scroll", measureCanvas, { capture: true });
+      window.removeEventListener("blur", onPointerLeave);
+      window.removeEventListener("pointercancel", onPointerLeave, { passive: true });
+      window.removeEventListener("pointerout", onPointerOut, { passive: true });
+      window.removeEventListener("pointermove", onPointerMove, { passive: true });
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("resize", onResize);
       renderer.stop();
@@ -943,6 +989,17 @@ var ARTWORK_CSS = [
   "background-position:center !important;",
   "background-size:cover !important;",
   "background-repeat:no-repeat !important;",
+  "}",
+  /* Windows only: the title bar is the frame's own padding plus a ::before
+     strip, so neither the tagged background nor a child element can cover it.
+     Only the background properties are overridden — content, position, inset,
+     height and -webkit-app-region:drag belong to the Host. */
+  "[data-windows-titlebar] [" + ARTWORK_ATTR + "=\"frame\"]::before{",
+  "background-image:var(" + ARTWORK_TOKEN + ") !important;",
+  "background-attachment:fixed !important;",
+  "background-position:center !important;",
+  "background-size:cover !important;",
+  "background-repeat:no-repeat !important;",
   "}"
 ].join("");
 
@@ -1005,20 +1062,29 @@ function colorToRgbString(value) {
 
 /* Tag page-sized surfaces inside the app frame that paint the base color as
    their own opaque, image-free background: the frame columns and main panels,
-   not inline masks or chips that merely reuse the same color. The left
-   workspace column is tagged separately because its background is platform
-   specific: Windows paints --dsw-specific-sidebar-fill, while macOS stacks
-   glass gradients that do not have an image-free base color. Portals and the
-   frame overlay layer are excluded. Tags are revisited when theme settings
-   change, and newly inserted or re-styled surfaces are picked up
-   incrementally. */
+   not inline masks or chips that merely reuse the same color.
+
+   Three surfaces are handled outside that generic rule, because their host
+   background is not a plain base fill:
+   - the workspace sidebar paints --dsw-specific-sidebar-fill on Windows, and
+     on Windows an inner root element covers the column with the same colour;
+   - the Windows title bar is the frame's own padding plus a ::before strip;
+   - the composer seat paints a sticky bottom gradient over the page.
+   Portals and the frame overlay layer are always excluded.
+
+   Cost: the observer no longer watches body style changes. The Host rewrites
+   every theme token on body.style during an appearance switch, which used to
+   enqueue body once per record and then rescan the whole document for each of
+   them. Theme switching needs no JS at all here: --dsh-four-seasons-artwork is
+   a {light, dark} pair, so the Host picks the right value by itself. */
 function createArtworkSurfaces() {
   var active = false;
   var styleNode = null;
   var observer = null;
   var checked = new WeakSet();
-  var pending = [];
+  var pending = new Set();
   var timer = 0;
+  var dirtyAll = false;
 
   function targetColor() {
     var value = getComputedStyle(document.body).getPropertyValue("--dsw-alias-bg-base");
@@ -1028,6 +1094,24 @@ function createArtworkSurfaces() {
   function currentFrame() {
     var overlay = document.querySelector("[data-shell-overlay]");
     return overlay && overlay.parentElement;
+  }
+
+  /* The Host marks the title-bar variant with [data-windows-titlebar] on an
+     ancestor of the frame (its CSS reads `[data-windows-titlebar] .frame`), so
+     the frame's own ancestor chain is the reliable place to look. */
+  function isWindows(frame) {
+    if (frame && typeof frame.closest === "function" && frame.closest("[data-windows-titlebar]")) return true;
+    return !!(document.documentElement && document.documentElement.hasAttribute("data-windows-titlebar"))
+      || !!(document.body && document.body.hasAttribute("data-windows-titlebar"));
+  }
+
+  function alphaOf(color) {
+    var match = /^rgba?\(([^)]+)\)$/.exec(String(color || "").trim());
+    if (!match) return 1;
+    var parts = match[1].split(",");
+    if (parts.length < 4) return 1;
+    var alpha = parseFloat(parts[3]);
+    return isFinite(alpha) ? alpha : 1;
   }
 
   /* The host frame lays its columns out directly. Without relying on its
@@ -1052,10 +1136,85 @@ function createArtworkSurfaces() {
     return null;
   }
 
+  /* Inside the sidebar column the Host stacks its own root element, which
+     paints --dsw-specific-sidebar-fill on Windows and stays transparent on
+     macOS (where the column's glass shows through). That inner root is the
+     element that actually covers the column on Windows, so it needs the tag
+     too; on macOS tagging it would flatten the vibrancy. */
+  function sidebarRoot(sidebar) {
+    if (!sidebar) return null;
+    var rect = sidebar.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    var kids = sidebar.children;
+    for (var i = 0; i < kids.length; i++) {
+      var el = kids[i];
+      var r = el.getBoundingClientRect();
+      if (r.width >= rect.width * 0.85 && r.height >= rect.height * 0.85) return el;
+    }
+    return null;
+  }
+
   function tagSidebar(frame) {
     var sidebar = sidebarColumn(frame);
+    var root = sidebar ? sidebarRoot(sidebar) : null;
     if (sidebar && sidebar.getAttribute(ARTWORK_ATTR) !== "sidebar") sidebar.setAttribute(ARTWORK_ATTR, "sidebar");
-    return sidebar;
+    if (root) {
+      var opaque = alphaOf(getComputedStyle(root).backgroundColor) > 0;
+      if (opaque || isWindows(frame)) {
+        if (root.getAttribute(ARTWORK_ATTR) !== "sidebar-root") root.setAttribute(ARTWORK_ATTR, "sidebar-root");
+      } else if (root.hasAttribute(ARTWORK_ATTR)) {
+        root.removeAttribute(ARTWORK_ATTR);
+      }
+    }
+    return { column: sidebar, root: root };
+  }
+
+  /* The composer seat is a sticky full-width bar whose background runs from
+     transparent to opaque --dsw-alias-bg-base, and only while the conversation
+     is in its active phase. It can never pass `eligible`: its own backgroundColor
+     is transparent and its backgroundImage is a gradient.
+
+     The phase marker, not the computed gradient, decides the tag. Once the tag
+     is on, our own `background-image: … !important` rule owns the computed
+     value, so reading it back could only ever confirm the tag, never remove it
+     when the conversation returns to its hero state. `data-phase` /
+     `data-content-phase` are the attributes the Host's own selector keys on. */
+  function hostUsesPhaseMarkers() {
+    return !!document.querySelector("[data-phase], [data-content-phase]");
+  }
+
+  function tagComposerSeats(frame, phaseAware) {
+    if (!frame) return;
+    var seats = frame.querySelectorAll("[data-composer-seat]");
+    for (var i = 0; i < seats.length; i++) {
+      var seat = seats[i];
+      var painting;
+      if (phaseAware) {
+        painting = !!seat.closest('[data-phase="active"], [data-content-phase="active"]');
+      } else {
+        /* No phase markers in this Host build: fall back to the Host's own
+           gradient, which is still readable while the seat is untagged. */
+        painting = getComputedStyle(seat).backgroundImage !== "none";
+      }
+      if (painting) {
+        if (seat.getAttribute(ARTWORK_ATTR) !== "composer") seat.setAttribute(ARTWORK_ATTR, "composer");
+      } else if (seat.hasAttribute(ARTWORK_ATTR)) {
+        seat.removeAttribute(ARTWORK_ATTR);
+      }
+    }
+  }
+
+  /* Windows draws the title bar as the frame's top padding plus a ::before
+     strip, so the frame itself must carry the tag and the CSS above paints its
+     pseudo element. macOS has no such strip, and tagging the frame there would
+     put the artwork behind the whole app shell. */
+  function tagFrame(frame) {
+    if (!frame) return;
+    if (isWindows(frame)) {
+      if (frame.getAttribute(ARTWORK_ATTR) !== "frame") frame.setAttribute(ARTWORK_ATTR, "frame");
+    } else if (frame.hasAttribute(ARTWORK_ATTR)) {
+      frame.removeAttribute(ARTWORK_ATTR);
+    }
   }
 
   function eligible(el, rgb) {
@@ -1067,20 +1226,43 @@ function createArtworkSurfaces() {
     return style.backgroundColor === rgb;
   }
 
-  function mark(el, rgb) {
+  /* Cheap rejections first: an existing tag and a memoised miss. Only
+     survivors pay for a rect + computed style read, and every caller finishes
+     all reads before the first setAttribute (see applyTags) — so a scan forces
+     one layout, not one per element. The overlay subtree is pruned by the
+     traversal itself, so no per-element closest() walk is needed here: that
+     ancestor walk was the O(N × depth) part of the old scan. */
+  function mark(el, rgb, frame, out) {
     if (!el || el.nodeType !== 1 || el.hasAttribute(ARTWORK_ATTR) || checked.has(el)) return;
-    var frame = currentFrame();
-    if (!frame || el === frame || !frame.contains(el)) return;
-    if (el.closest("#" + OVERLAY_ID + ", [data-shell-overlay]")) return;
-    if (eligible(el, rgb)) el.setAttribute(ARTWORK_ATTR, "base");
+    if (el === frame) return;
+    if (eligible(el, rgb)) out.push(el);
     else checked.add(el);
   }
 
-  function scanSubtree(root, rgb) {
+  /* Breadth-first, collecting candidates so the caller can tag them in one
+     write pass after all reads are done. No depth cap: a taggable surface is
+     identified by its own size and paint, not by how deep the Host nests it,
+     and a cap would silently stop tagging panels the Host moves deeper. */
+  function collect(root, rgb, frame, out) {
     if (!root || root.nodeType !== 1) return;
-    mark(root, rgb);
-    var nodes = root.querySelectorAll("*");
-    for (var i = 0; i < nodes.length; i++) mark(nodes[i], rgb);
+    if (root.hasAttribute("data-shell-overlay") || root.id === OVERLAY_ID) return;
+    /* One ancestor check per scan root, not per element. */
+    if (typeof root.closest === "function" && root.closest("#" + OVERLAY_ID + ", [data-shell-overlay]")) return;
+    mark(root, rgb, frame, out);
+    var nodes = [root];
+    for (var i = 0; i < nodes.length; i++) {
+      var kids = nodes[i].children;
+      for (var k = 0; k < kids.length; k++) {
+        var child = kids[k];
+        if (child.hasAttribute("data-shell-overlay") || child.id === OVERLAY_ID) continue;
+        mark(child, rgb, frame, out);
+        nodes.push(child);
+      }
+    }
+  }
+
+  function applyTags(out) {
+    for (var i = 0; i < out.length; i++) out[i].setAttribute(ARTWORK_ATTR, "base");
   }
 
   function refresh() {
@@ -1091,36 +1273,85 @@ function createArtworkSurfaces() {
     if (!rgb) return;
     checked = new WeakSet();
     var sidebar = tagSidebar(frame);
+    var phaseAware = hostUsesPhaseMarkers();
+    tagComposerSeats(frame, phaseAware);
+    tagFrame(frame);
 
     /* A semantic base surface still resolves to the active base color after
        the season changes; a coincidental match with another token does not. */
     var tagged = document.querySelectorAll("[" + ARTWORK_ATTR + "]");
     for (var t = 0; t < tagged.length; t++) {
       var old = tagged[t];
-      if (old.getAttribute(ARTWORK_ATTR) === "sidebar") {
-        if (!frame.contains(old) || old !== sidebar) old.removeAttribute(ARTWORK_ATTR);
+      var kind = old.getAttribute(ARTWORK_ATTR);
+      if (kind === "frame") {
+        if (old !== frame || !isWindows(frame)) old.removeAttribute(ARTWORK_ATTR);
         continue;
       }
-      if (!frame.contains(old) || old === sidebar || getComputedStyle(old).backgroundColor !== rgb) old.removeAttribute(ARTWORK_ATTR);
+      if (kind === "composer") {
+        var stillPainting = phaseAware
+          ? !!old.closest('[data-phase="active"], [data-content-phase="active"]')
+          : getComputedStyle(old).backgroundImage !== "none";
+        if (!frame.contains(old) || !stillPainting) old.removeAttribute(ARTWORK_ATTR);
+        continue;
+      }
+      if (kind === "sidebar" || kind === "sidebar-root") {
+        if (!frame.contains(old) || (old !== sidebar.column && old !== sidebar.root)) old.removeAttribute(ARTWORK_ATTR);
+        continue;
+      }
+      if (!frame.contains(old) || old === sidebar.column || getComputedStyle(old).backgroundColor !== rgb) old.removeAttribute(ARTWORK_ATTR);
     }
 
-    var nodes = frame.querySelectorAll("*");
-    for (var i = 0; i < nodes.length; i++) mark(nodes[i], rgb);
+    var out = [];
+    var children = frame.children;
+    for (var i = 0; i < children.length; i++) collect(children[i], rgb, frame, out);
+    applyTags(out);
+  }
+
+  function enqueue(el) {
+    if (!el || el.nodeType !== 1) return;
+    if (el.hasAttribute("data-shell-overlay") || el.id === OVERLAY_ID) return;
+    if (typeof el.closest === "function" && el.closest("#" + OVERLAY_ID + ", [data-shell-overlay]")) return;
+    /* A node whose ancestor is already queued is covered by that ancestor's
+       scan; keeping both would rescan the same subtree twice. */
+    for (var p = el.parentElement; p; p = p.parentElement) {
+      if (pending.has(p)) return;
+    }
+    pending.add(el);
   }
 
   function flush() {
     timer = 0;
     if (!active) {
-      pending = [];
+      pending.clear();
+      return;
+    }
+    var frame = currentFrame();
+    if (!frame) {
+      pending.clear();
+      return;
+    }
+    if (dirtyAll) {
+      dirtyAll = false;
+      pending.clear();
+      refresh();
       return;
     }
     var rgb = targetColor();
-    var queue = pending;
-    pending = [];
+    var queue = [];
+    pending.forEach(function (el) { queue.push(el); });
+    pending.clear();
     if (!rgb) return;
-    var frame = currentFrame();
-    if (frame) tagSidebar(frame);
-    for (var i = 0; i < queue.length; i++) scanSubtree(queue[i], rgb);
+    tagSidebar(frame);
+    tagComposerSeats(frame, hostUsesPhaseMarkers());
+    tagFrame(frame);
+    var out = [];
+    for (var i = 0; i < queue.length; i++) {
+      var root = queue[i];
+      if (!root || root.nodeType !== 1) continue;
+      if (root !== frame && !frame.contains(root)) continue;
+      collect(root, rgb, frame, out);
+    }
+    applyTags(out);
   }
 
   function schedule() {
@@ -1136,25 +1367,36 @@ function createArtworkSurfaces() {
         for (var j = 0; j < record.addedNodes.length; j++) {
           var added = record.addedNodes[j];
           if (added.nodeType === 1) {
-            pending.push(added);
+            enqueue(added);
             dirty = true;
           }
         }
       } else if (record.type === "attributes") {
         var target = record.target;
-        if (target.nodeType === 1 && !target.hasAttribute(ARTWORK_ATTR)) {
-          checked.delete(target);
-          pending.push(target);
-          dirty = true;
-        }
+        /* Theme switches rewrite body/html style and class in bulk; that is
+           the Host's own work and needs no rescan from us. */
+        if (target === document.body || target === document.documentElement) continue;
+        if (target.nodeType !== 1) continue;
+        checked.delete(target);
+        enqueue(target);
+        dirty = true;
       }
     }
-    if (dirty || pending.length) schedule();
+    if (dirty) schedule();
+  }
+
+  function onResize() {
+    if (!active) return;
+    dirtyAll = true;
+    schedule();
   }
 
   function start() {
     if (active) {
-      refresh();
+      /* Already mounted: a config change only needs the tags re-validated, and
+         scheduling keeps it off the click's critical path. */
+      dirtyAll = true;
+      schedule();
       return;
     }
     active = true;
@@ -1168,17 +1410,20 @@ function createArtworkSurfaces() {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["class", "style", "hidden", "data-phase", "data-dockkit-pane-active"]
+      attributeFilter: ["data-phase", "data-content-phase", "data-dockkit-pane-active", "hidden"]
     });
+    window.addEventListener("resize", onResize);
   }
 
   function stop() {
     active = false;
+    dirtyAll = false;
     if (timer) {
       clearTimeout(timer);
       timer = 0;
     }
-    pending = [];
+    pending.clear();
+    window.removeEventListener("resize", onResize);
     if (observer) {
       observer.disconnect();
       observer = null;
@@ -1387,7 +1632,13 @@ function apply(ctx) {
     return ctx.slots.register({
       name: "shell.overlay",
       id: "four-seasons",
-      order: 60
+      order: 60,
+      /* The slot renderer only hands `inject` results to the component. Without
+         this the layer's props.configForm was always undefined, so the layer
+         never saw the persisted season and fell back to DEFAULTS (winter). */
+      inject: function () {
+        return { configForm: ctx.configForms ? ctx.configForms.get(ENTRY) : undefined };
+      }
     }, FourSeasonsPortal);
   });
 

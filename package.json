@@ -1,6 +1,6 @@
 {
   "name": "dsh-theme-four-seasons",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "四季环境特效与主题皮肤：春樱、夏萤、秋枫、冬雪。皮肤通过官方 theme token 体系生效，覆盖页面、卡片、对话气泡与输入框，不改布局。",
   "type": "module",
   "keywords": ["dsh", "dsh-plugin", "theme", "season", "skin", "particles"],
@@ -57,7 +57,12 @@
     "build": "node scripts/build-client.mjs",
     "validate": "node ../.dsh/skills/dsh-plugin-dev/scripts/validate-plugin.mjs .",
     "verify:appearance": "node scripts/verify-host-appearance.cjs",
+    "verify:artwork": "node scripts/verify-artwork-surfaces.cjs",
+    "verify:engine": "node scripts/verify-engine-runtime.cjs",
+    "verify:flow": "node scripts/verify-flow-sampler.cjs",
+    "verify:layer": "node scripts/verify-layer-config.cjs",
     "verify:palette": "node scripts/verify-palette-contrast.cjs",
+    "verify:scripts": "node scripts/run-verify-all.mjs",
     "verify:tokens": "node scripts/verify-token-coverage.cjs"
   },
   "license": "MIT"

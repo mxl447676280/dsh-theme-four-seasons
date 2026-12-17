@@ -46,7 +46,9 @@ const React = {
       slot.value = typeof next === "function" ? next(slot.value) : next;
     }];
   },
-  useRef: function (init) { return useSlot(function () { return { current: init }; }); },
+  /* useSlot stores { value }, so a ref has to unwrap one level or every
+     component reading ref.current gets undefined. */
+  useRef: function (init) { return useSlot(function () { return { current: init }; }).value; },
   useSyncExternalStore: function (subscribe, getSnapshot) { return getSnapshot(); },
   useCallback: function (fn) { return fn; },
   useMemo: function (fn) { return fn(); },
@@ -146,11 +148,37 @@ const fakeTheme = {
 };
 
 const sandbox = {
-  window: { __ModuleLoader__: { load: function (options) { sandbox.entry = options; } } },
+  /* The artwork surfaces attach a resize listener on window and the particle
+     layer listens for pointer moves, so the harness window needs the same
+     add/removeEventListener pair a real one has. */
+  window: {
+    __ModuleLoader__: { load: function (options) { sandbox.entry = options; } },
+    addEventListener: function () {}, removeEventListener: function () {},
+    innerWidth: 1280, innerHeight: 800, devicePixelRatio: 1
+  },
   document: {
-    createElement: function () { return { style: {}, setAttribute: function () {}, appendChild: function () {} }; },
+    /* Elements the canvas-surface code creates need the whole lifecycle it
+       uses: remove() on teardown, and attribute get/set for the artwork tags. */
+    createElement: function () {
+      var attrs = {};
+      return {
+        style: {}, id: "", textContent: "",
+        setAttribute: function (name, value) { attrs[name] = String(value); },
+        getAttribute: function (name) { return Object.prototype.hasOwnProperty.call(attrs, name) ? attrs[name] : null; },
+        hasAttribute: function (name) { return Object.prototype.hasOwnProperty.call(attrs, name); },
+        removeAttribute: function (name) { delete attrs[name]; },
+        appendChild: function () {}, remove: function () {}, contains: function () { return false; }
+      };
+    },
     head: { appendChild: function () {}, append: function () {} },
-    body: { appendChild: function () {}, hasAttribute: function () { return themeSnapshot.active.colorScheme === "dark"; }, attributes: [] },
+    body: {
+      appendChild: function () {},
+      hasAttribute: function (name) {
+        if (name === "data-ds-dark-theme") return themeSnapshot.active.colorScheme === "dark";
+        return false;
+      },
+      attributes: []
+    },
     getElementById: function () { return null; }, querySelector: function () { return null; },
     querySelectorAll: function () { return []; }, addEventListener: function () {}, removeEventListener: function () {}
   },
@@ -181,7 +209,10 @@ const fakeCtx = {
   slots: {
     inject: function (slot, fn) { fn(); return function () {}; },
     register: function (options, component) {
-      if (options.name === "conversation.input.left") Quick = component;
+      /* conversation.input.left now carries two registrations: the visible
+         quick entry and the invisible token-signal bridge. Match on the entry
+         id, or the harness grabs the bridge and renders nothing. */
+      if (options.name === "conversation.input.left" && options.id === "four-seasons-quick") Quick = component;
       if (options.name === "settings.section") Settings = component;
       return function () {};
     }

@@ -15,17 +15,29 @@ function grab(startMark, endMark) {
   if (a < 0 || b < 0) throw new Error("missing:" + startMark);
   return src.slice(a, b);
 }
-const code = grab("function effectiveDensity", "function createParticle");
+/* effectiveOpacity resolves through seasonValue, so that helper comes along. */
+function grabFn(name) {
+  const a = src.indexOf("function " + name + "(");
+  if (a < 0) throw new Error("missing:" + name);
+  return src.slice(a, src.indexOf("\n}", a) + 2);
+}
+const code = grab("function effectiveDensity", "function createParticle") + "\n" + grabFn("seasonValue") + "\n" + grabFn("num");
 const mod = {};
 new Function("m", code + "\nm.effectiveOpacity = effectiveOpacity;")(mod);
 const { effectiveOpacity } = mod;
 
+/* Per-season opacity has no global fallback any more: the value the pool gets
+   is that season's own slider, defaulting to 1 when absent. */
 const cases = [
-  { name: "全局 1.0，秋季无覆盖", config: { opacityScale: 1, springOpacity: 0, summerOpacity: 0, autumnOpacity: 0, winterOpacity: 0 }, season: "autumn", want: 1 },
-  { name: "全局 1.0，秋季覆盖 0.6", config: { opacityScale: 1, springOpacity: 0, summerOpacity: 0, autumnOpacity: 0.6, winterOpacity: 0 }, season: "autumn", want: 0.6 },
-  { name: "全局 1.0，冬季覆盖 1.3", config: { opacityScale: 1, springOpacity: 0, summerOpacity: 0, autumnOpacity: 0, winterOpacity: 1.3 }, season: "winter", want: 1.3 },
-  { name: "全局 0.8，春季无覆盖", config: { opacityScale: 0.8, springOpacity: 0, summerOpacity: 0, autumnOpacity: 0, winterOpacity: 0 }, season: "spring", want: 0.8 },
-  { name: "全局 0.8，夏季覆盖 0.5", config: { opacityScale: 0.8, springOpacity: 0, summerOpacity: 0.5, autumnOpacity: 0, winterOpacity: 0 }, season: "summer", want: 0.5 }
+  { name: "秋季无覆盖按 1", config: {}, season: "autumn", want: 1 },
+  { name: "秋季覆盖 0.6", config: { autumnOpacity: 0.6 }, season: "autumn", want: 0.6 },
+  { name: "冬季覆盖 1.3", config: { winterOpacity: 1.3 }, season: "winter", want: 1.3 },
+  { name: "春季覆盖 0.8", config: { springOpacity: 0.8 }, season: "spring", want: 0.8 },
+  { name: "夏季覆盖 0.5", config: { summerOpacity: 0.5 }, season: "summer", want: 0.5 },
+  /* effectiveOpacity itself does not clamp: normalizeConfig is the clamp
+     boundary, so a raw config value passes through untouched here. */
+  { name: "未归一化时不夹（由 normalizeConfig 负责）", config: { summerOpacity: 2 }, season: "summer", want: 2 },
+  { name: "他季不影响本季", config: { winterOpacity: 1.4 }, season: "spring", want: 1 }
 ];
 
 let ok = true;
