@@ -1,0 +1,55 @@
+name: Publish npm package
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+
+      - name: Rebuild and verify committed client bundle
+        run: |
+          npm run build
+          git diff --exit-code -- lib/client.js
+
+      - name: Verify palette contrast
+        run: npm run verify:palette
+
+      - name: Check whether this version is already on npm
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          package_name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          if npm view "${package_name}@${version}" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "is-published=true" >> "$GITHUB_OUTPUT"
+            echo "${package_name}@${version} is already published; skipping."
+          else
+            echo "is-published=false" >> "$GITHUB_OUTPUT"
+            echo "Publishing ${package_name}@${version}."
+          fi
+
+      - name: Publish with npm Trusted Publishing
+        if: steps.version.outputs.is-published == 'false'
+        run: npm publish --registry=https://registry.npmjs.org

@@ -175,6 +175,21 @@ npm run build          # 重新生成 lib/client.js
     `switchValue()` 读写。
 - 更多迁移与交接说明见 [TRANSFER.md](./TRANSFER.md)。
 
+## 自动发布到 npm
+
+推送到 `main` 会触发 `.github/workflows/publish-npm.yml`：工作流重新构建并核对已提交的
+`lib/client.js`，运行色板对比度检查，然后查询 npm 上是否已有当前版本。版本尚未发布时，
+通过 npm Trusted Publishing（GitHub Actions OIDC）自动发布；版本已存在则跳过。
+
+发布新版本：
+
+1. 修改 `package.json` 的 `version`；
+2. 运行 `npm run build` 并提交构建产物；
+3. 推送到 `main`。
+
+npm 包设置中需要配置对应的 GitHub Actions Trusted Publisher，workflow 文件名为
+`publish-npm.yml`，并允许直接 `npm publish`。
+
 ## 故障排查
 
 - **设置里没有「四季」或输入框旁没有图标**：确认插件已安装并启用，尝试重启
