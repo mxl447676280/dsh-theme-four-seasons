@@ -930,16 +930,19 @@ function ComposerQuickEntry(props) {
         h('div', { className: 'dsh-fs-pair' },
           slider('Speed', 0.3, 3, 0.1, '\u00D7'),
           slider('Opacity', 0.1, 1.6, 0.05, '\u00D7')),
+        /* Skin strength and typing splash share one row: both are whole-season
+           knobs that are not about how the particles move, and a lone slider in
+           a two-column grid left the right half empty. Pairing them keeps every
+           row in this panel filled. */
         h('div', { className: 'dsh-fs-pair' },
-          slider('SkinOpacity', 0, 100, 1, '%')),
-        /* Typing splash, bound to the season on screen. A slider rather than a
-           switch: its left end is "no splash" and its right end is the full
-           burst, so the same control answers both "is it on" and "how much".
-           The count, the bounds and the old-boolean migration all live in the
-           engine (splashAmount / SPLASH_MAX), so this control and the settings
-           page cannot disagree about what the ends mean. Per season on purpose:
-           turning the splash off for snow must not silence cherry petals. */
-        h('div', { className: 'dsh-fs-pair' },
+          slider('SkinOpacity', 0, 100, 1, '%'),
+          /* Typing splash, bound to the season on screen. A slider rather than a
+             switch: its left end is "no splash" and its right end is the full
+             burst, so the same control answers both "is it on" and "how much".
+             The count, the bounds and the old-boolean migration all live in the
+             engine (splashAmount / SPLASH_MAX), so this control and the settings
+             page cannot disagree about what the ends mean. Per season on purpose:
+             turning the splash off for snow must not silence cherry petals. */
           PopSlider({
             label: '打字时溅出',
             text: (function () {
