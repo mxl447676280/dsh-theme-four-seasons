@@ -1,6 +1,6 @@
 {
   "name": "dsh-theme-four-seasons",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "四季环境特效与主题皮肤：春樱、夏萤、秋枫、冬雪。皮肤通过官方 theme token 体系生效，覆盖页面、卡片、对话气泡与输入框，不改布局。",
   "type": "module",
   "keywords": ["dsh", "dsh-plugin", "theme", "season", "skin", "particles"],

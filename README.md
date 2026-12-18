@@ -58,7 +58,7 @@ dsh plugin add /path/to/dsh-theme-four-seasons   # Windows 用反斜杠路径即
 
 ```bash
 npm pack
-dsh plugin add ./dsh-theme-four-seasons-0.3.2.tgz
+dsh plugin add ./dsh-theme-four-seasons-0.3.3.tgz
 ```
 
 tarball 内含 `lib/client.js`，接收方不需要 Node.js、`npm install` 或构建。
@@ -125,10 +125,19 @@ dsh plugin add github:mxl447676280/dsh-theme-four-seasons
 - 左侧工作区栏的列元素和内层根元素都会被标记。Windows 上内层根用
   `--dsw-specific-sidebar-fill` 铺了一层不透明底色，所以它也需要画布；macOS
   上这一层是透明的，标记会让位给列本身，玻璃与 vibrancy 保持不变。
+- 宿主用 `display: contents` 的锚点包裹侧栏 slot，这个锚点没有布局盒
+  （`getBoundingClientRect()` 为 0×0）。因此 Windows 上不能只看列的直系
+  子元素，否则会停在这个锚点上、找不到真正的内层根，侧栏整块没有画布。
+  这条路径改为向下深度查找「不透明、尺寸不小于列的 85%、且与列左上角对齐」
+  的那一层；macOS 仍走原来的直系查找，不受影响。
 - Windows 的顶部标题条由宿主 `.frame` 的上内边距加 `::before` 伪元素绘制，
   因此画布同时打在 `.frame` 上，并只为伪元素的背景属性追加规则
   （`content`、`position`、`inset`、`height` 与 `-webkit-app-region: drag`
   保持宿主原值）。macOS 没有这一套，`.frame` 不会被打标。
+- 宿主 frame 末尾还有一个跨三列的 `[data-shell-bottom]` 行（`shell.bottom`
+  slot），用 `--dsw-alias-bg-base` 铺实色。Windows 上它会在窗口最底部留下
+  一条横贯整宽的纯色带，因此同样打标铺画布；macOS 的 frame 透明、该行底色
+  与页面一致，不进入这个分支。
 - 会话进行中（`data-phase=active`）宿主给输入区底栏 `[data-composer-seat]`
   铺了一条从透明渐变到不透明 `--dsw-alias-bg-base` 的 sticky 底栏，让对话
   在输入卡片下沿淡出。这块**不直接铺画布**：画布挂到它的 `::after` 上，再用

@@ -78,9 +78,13 @@ El.prototype.closest = function (selector) {
   return null;
 };
 El.prototype.querySelectorAll = function (selector) {
+  /* querySelectorAll never matches the element it is called on, only its
+     descendants. The walker below starts at `this`, so the root is skipped
+     explicitly — `this` inside the callback is not the element. */
+  const root = this;
   const out = [];
   walkTree(this, function (node) {
-    if (node !== this && matchesSelector(node, selector)) out.push(node);
+    if (node !== root && matchesSelector(node, selector)) out.push(node);
   });
   return out;
 };
@@ -90,12 +94,13 @@ function walkTree(root, visit) {
   for (let i = 0; i < root.children.length; i++) walkTree(root.children[i], visit);
 }
 
-/* Only the selector shapes this code actually uses: #id, [attr], [attr="v"]
+/* Only the selector shapes this code actually uses: #id, *, [attr], [attr="v"]
    and [attr*="v"]. */
 function matchesSelector(el, selector) {
   const parts = String(selector).split(",").map(function (s) { return s.trim(); });
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
+    if (part === "*") return true;
     if (part.charAt(0) === "#") { if (el.id === part.slice(1)) return true; continue; }
     const m = /^\[([^\]*=]+)(?:\*?="([^"]*)")?\]$/.exec(part);
     if (!m) continue;
@@ -269,6 +274,13 @@ function tags() {
   return out;
 }
 function tagOf(el) { return el.getAttribute(ARTWORK_ATTR); }
+/* Drop a tag and its two geometry variables, the way the driver's own untag()
+   does. Used to hand the macOS section a DOM with no Windows leftovers. */
+function untagForTest(el) {
+  el.removeAttribute(ARTWORK_ATTR);
+  el.style.removeProperty("--dsh-four-seasons-art-size");
+  el.style.removeProperty("--dsh-four-seasons-art-position");
+}
 function flushScheduled() {
   const queue = scheduled.splice(0, scheduled.length);
   queue.forEach(function (job) { job.fn(); });
@@ -292,6 +304,28 @@ check("侧栏列仍 = sidebar", tagOf(sidebarCol) === "sidebar", tagOf(sidebarCo
 check("内层根 = sidebar-root", tagOf(sidebarRoot) === "sidebar-root", tagOf(sidebarRoot));
 check("frame = frame", tagOf(frame) === "frame", tagOf(frame));
 check("底栏仍 = composer", tagOf(composerSeat) === "composer", tagOf(composerSeat));
+
+console.log("\nB2. Windows 真实宿主结构：slot 锚点 display:contents 夹在列与内层根之间");
+/* The Host wraps the sidebar slot in an anchor that carries
+   `display: contents`. It has no layout box, so its rect is 0×0 and a
+   direct-children walk (the macOS sidebarRoot) never reaches the real root
+   nested inside it. This fixture is the shape that made the Windows sidebar
+   paint nothing: column → anchor(0×0) → opaque root(full size). */
+const slotAnchor = new El("div", { attrs: { "data-slot": "sidebar" } });
+slotAnchor.rect = { left: 0, top: 0, width: 0, height: 0 };
+const nestedRoot = new El("div", { bg: SIDEBAR_FILL });
+nestedRoot.rect = { left: 0, top: 0, width: 260, height: 800 };
+slotAnchor.appendChild(nestedRoot);
+sidebarCol.children.length = 0;
+sidebarRoot.parent = null;
+sidebarCol.appendChild(slotAnchor);
+sandbox.window.__dshFourSeasonsStore.publish({ winterSkinOpacity: 96 });
+flushScheduled();
+check("锚点自身不打标（display:contents 没有布局盒）", tagOf(slotAnchor) === null, String(tagOf(slotAnchor)));
+check("穿透锚点找到真正的内层根", tagOf(nestedRoot) === "sidebar-root", String(tagOf(nestedRoot)));
+check("内层根拿到与其它表面一致的几何偏移",
+  nestedRoot.style.getPropertyValue("--dsh-four-seasons-art-position") === "0px 0px",
+  nestedRoot.style.getPropertyValue("--dsh-four-seasons-art-position"));
 
 console.log("\nC. 会话回到 hero 状态（data-phase 不再 active）时底栏标记要撤掉");
 /* This is the regression the phase marker exists for: once the composer seat is
@@ -398,6 +432,61 @@ console.log("\nI. 输入区增高时重新计算几何（ResizeObserver）");
     composerSeat.style.getPropertyValue("--dsh-four-seasons-art-position") === "-260px -600px",
     composerSeat.style.getPropertyValue("--dsh-four-seasons-art-position"));
 }
+
+console.log("\nK. Windows 的 data-shell-bottom 跨列行铺同一张画布");
+/* The Host ends the frame with a full-width row that paints
+   `background: var(--dsw-alias-bg-base)`; on Windows that is the flat band at
+   the very bottom of the window. It is tagged on Windows only. */
+const bottomBand = new El("div", { attrs: { "data-shell-bottom": "" }, bg: BASE_RGB });
+bottomBand.rect = { left: 0, top: 780, width: 1280, height: 20 };
+frame.appendChild(bottomBand);
+artworkObserver.callback([{ type: "childList", addedNodes: [bottomBand] }]);
+flushScheduled();
+check("底部跨列行 = bottom", tagOf(bottomBand) === "bottom", String(tagOf(bottomBand)));
+check("底部行拿到跨整宽的同一张图偏移",
+  bottomBand.style.getPropertyValue("--dsh-four-seasons-art-position") === "0px -780px",
+  bottomBand.style.getPropertyValue("--dsh-four-seasons-art-position"));
+check("底部行与主列共用视口尺寸",
+  bottomBand.style.getPropertyValue("--dsh-four-seasons-art-size")
+    === mainCol.style.getPropertyValue("--dsh-four-seasons-art-size"),
+  bottomBand.style.getPropertyValue("--dsh-four-seasons-art-size"));
+
+console.log("\nL. 宿主重建底部行后，标记迁到新节点");
+const rebuiltBand = new El("div", { attrs: { "data-shell-bottom": "" }, bg: BASE_RGB });
+rebuiltBand.rect = { left: 0, top: 780, width: 1280, height: 20 };
+frame.children.splice(frame.children.indexOf(bottomBand), 1);
+bottomBand.parent = null;
+frame.appendChild(rebuiltBand);
+artworkObserver.callback([{ type: "childList", addedNodes: [rebuiltBand] }]);
+flushScheduled();
+check("新底部行接管 bottom", tagOf(rebuiltBand) === "bottom", String(tagOf(rebuiltBand)));
+/* The old row was detached before the rescan, so refresh() never sees it: it
+   walks the document, and a detached node is not in it. Only one node may
+   carry the tag at a time, which is the invariant that matters — a stale tag on
+   a node still in the tree would paint a second band. */
+check("文档里同时只有一个 bottom 标记", tags().bottom === 1, JSON.stringify(tags()));
+
+console.log("\nM. macOS 从干净 DOM 出发：Windows 专属分支一个都不进入");
+/* The platform does not change at runtime, so this does not model a switch:
+   it models a Mac that has never seen the Windows branch. Starting from tags
+   left by the section above would only test stale-tag cleanup, which is not
+   what this change is about. */
+body.removeAttribute("data-windows-titlebar");
+untagForTest(nestedRoot);
+untagForTest(rebuiltBand);
+sandbox.window.__dshFourSeasonsStore.publish({ winterSkinOpacity: 95 });
+flushScheduled();
+check("macOS 下底部行不打标", tagOf(rebuiltBand) === null, String(tagOf(rebuiltBand)));
+check("macOS 下 frame 不打标", tagOf(frame) === null, String(tagOf(frame)));
+check("macOS 下侧栏列仍打标", tagOf(sidebarCol) === "sidebar", String(tagOf(sidebarCol)));
+/* nestedRoot sits behind a display:contents anchor. macOS reaches the sidebar
+   root through the direct-children walk, which cannot see past that anchor, so
+   the inner root is not what macOS picks — the column's own artwork is what
+   shows through, exactly as before this change. That is the guarantee: the
+   Windows deep search must not leak onto macOS and flatten the vibrancy. */
+check("macOS 不把透明内层根打标（不压平 vibrancy）",
+  tagOf(nestedRoot) === null && tagOf(slotAnchor) === null,
+  "anchor=" + tagOf(slotAnchor) + " root=" + tagOf(nestedRoot));
 
 console.log("\nJ. 卸载后标记、几何变量与样式节点全部清除");
 disposers.forEach(function (dispose) { dispose(); });
