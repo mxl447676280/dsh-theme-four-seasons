@@ -58,7 +58,7 @@ for (var si = 0; si < SEASON_META.length; si++) {
 }
 
 /* The skin selector is the same table plus an "off" entry. */
-var SKIN_LABELS = { auto: '跟随季节', off: '不显示皮肤' };
+var SKIN_LABELS = { auto: '跟随季节', off: '不显示背景' };
 for (var sk = 0; sk < SEASON_META.length; sk++) {
   SKIN_LABELS[SEASON_META[sk].key] = SEASON_META[sk].noun;
 }
@@ -733,7 +733,7 @@ function PopToggle(props) {
     h('button', {
       type: 'button', role: 'switch', 'aria-checked': props.value ? 'true' : 'false',
       'aria-label': props.label, 'aria-disabled': disabled ? 'true' : 'false', disabled: disabled,
-      title: disabled ? '需要先开启页面皮肤' : undefined,
+      title: disabled ? '需要先开启纯色背景' : undefined,
       style: {
         position: 'relative', flex: '0 0 auto', width: '34px', height: '18px', padding: '2px',
         border: 0, borderRadius: '999px', cursor: disabled ? 'not-allowed' : 'pointer',
@@ -762,6 +762,37 @@ function PopSlider(props) {
     }));
 };
 
+/* Where the quick-entry card opens.
+
+   While the composer is docked at the bottom of a conversation the card opens
+   upward. A new session puts the composer in the middle of the hero, where
+   there is not enough room above for the full card (opening upward used to
+   push its top past the window edge), so it opens to the right instead.
+   There is deliberately no max-height or scrollbar: the card always shows
+   all of its controls. `hero` is the Host's phase marker on an ancestor of
+   the anchor. */
+function quickPopoverLayout(anchorRect, viewportHeight, hero) {
+  if (hero) return { side: 'right', top: null };
+  var gap = 10;
+  var margin = 12;
+  var above = anchorRect.top - gap - margin;
+  var below = viewportHeight - anchorRect.bottom - gap - margin;
+  return { side: above >= below ? 'above' : 'below', top: null };
+}
+
+/* Viewport-level top edge for a card opening to the right: centred on the
+   anchor, clamped to a 12px viewport margin so a short window cannot clip it.
+   The caller turns this into the inline `top` of the card's positioned
+   ancestor by subtracting the anchor's top. */
+function quickPopoverRightTop(anchorRect, viewportHeight, cardHeight) {
+  var margin = 12;
+  var centre = anchorRect.top + (anchorRect.bottom - anchorRect.top) / 2;
+  var top = centre - cardHeight / 2;
+  var lowest = viewportHeight - margin - cardHeight;
+  if (lowest < margin) return margin;
+  return Math.round(Math.max(margin, Math.min(top, lowest)));
+}
+
 function ComposerQuickEntry(props) {
   var form = useConfigForm(props);
   var snapshot = useConfigSnapshot(form);
@@ -770,6 +801,10 @@ function ComposerQuickEntry(props) {
   var remote = (snapshot && snapshot.status === 'ready' ? snapshot.value : null) || {};
   var config = engine.normalizeConfig(Object.assign({}, engine.DEFAULTS, remote, local));
   var [open, setOpen] = React.useState(false);
+  /* null until the open popover has been measured; the CSS default (above)
+     applies for that first render, and the layout effect settles the side
+     before the browser paints. */
+  var [popoverLayout, setPopoverLayout] = React.useState(null);
   /* Disabled while an actor is already crossing the floor: a second clear has
      nothing left to clear, and the engine refuses it anyway. */
   var [clearing, setClearing] = React.useState(false);
@@ -779,6 +814,7 @@ function ComposerQuickEntry(props) {
     return function () { clearTimeout(timer); };
   }, [clearing]);
   var rootRef = React.useRef(null);
+  var cardRef = React.useRef(null);
   var writeSeq = React.useRef({});
 
   /* This effect MUST be declared before the conditional return: hooks cannot be
@@ -793,6 +829,38 @@ function ComposerQuickEntry(props) {
     document.addEventListener('mousedown', onDoc, true);
     return function () { document.removeEventListener('mousedown', onDoc, true); };
   }, [open]);
+  /* The anchor moves when the window resizes or when the page (or a scroll
+     container) scrolls, so re-measure on both. The measurement happens in a
+     layout effect: on a click-open that is before paint, so the card never
+     flashes at the overflowing position. */
+  var placePopover = React.useCallback(function () {
+    var anchor = rootRef.current;
+    if (!anchor) return;
+    var rect = anchor.getBoundingClientRect();
+    var hero = typeof anchor.closest === 'function'
+      && !!anchor.closest('[data-phase="hero"], [data-content-phase="hero"]');
+    var next = quickPopoverLayout(rect, window.innerHeight, hero);
+    if (next.side === 'right' && cardRef.current) {
+      var cardRect = cardRef.current.getBoundingClientRect();
+      if (cardRect.height > 0) {
+        next.top = quickPopoverRightTop(rect, window.innerHeight, cardRect.height) - rect.top;
+      }
+    }
+    setPopoverLayout(function (previous) {
+      if (previous && previous.side === next.side && previous.top === next.top) return previous;
+      return next;
+    });
+  }, []);
+  React.useLayoutEffect(function () {
+    if (!open) return undefined;
+    placePopover();
+    window.addEventListener('resize', placePopover);
+    window.addEventListener('scroll', placePopover, true);
+    return function () {
+      window.removeEventListener('resize', placePopover);
+      window.removeEventListener('scroll', placePopover, true);
+    };
+  }, [open, placePopover]);
   /* The entry is always rendered. It used to be switchable, but it is the only
      way to change season without opening Settings, so hiding it only ever cost
      the user a step; the setting is kept in the schema for older configs and
@@ -851,6 +919,28 @@ function ComposerQuickEntry(props) {
     });
   };
 
+  var side = popoverLayout ? popoverLayout.side : 'above';
+  var cardStyle = Object.assign({}, panelVars);
+  if (side === 'right') {
+    cardStyle.left = 'calc(100% + 10px)';
+    cardStyle.bottom = 'auto';
+    if (popoverLayout && typeof popoverLayout.top === 'number') {
+      cardStyle.top = popoverLayout.top + 'px';
+      cardStyle.transform = 'none';
+    } else {
+      /* Before the first measurement, centre vertically on the button; the
+         layout effect replaces this with the clamped top before paint. */
+      cardStyle.top = '50%';
+      cardStyle.transform = 'translateY(-50%)';
+    }
+  } else if (side === 'below') {
+    cardStyle.top = 'calc(100% + 10px)';
+    cardStyle.bottom = 'auto';
+  } else {
+    cardStyle.top = 'auto';
+    cardStyle.bottom = 'calc(100% + 10px)';
+  }
+
   return h('div', { ref: rootRef, style: { position: 'relative', display: 'inline-flex' } },
     h(PopStyles, null),
     h('button', {
@@ -859,7 +949,7 @@ function ComposerQuickEntry(props) {
       onClick: function () { setOpen(!open); },
       className: 'dsh-fs-icon', 'data-open': open ? 'true' : 'false'
     }, SEASON_GLYPH[seasonKey] || '\u274B'),
-    open ? h('div', { className: 'dsh-fs-card', style: panelVars },
+    open ? h('div', { className: 'dsh-fs-card', ref: cardRef, 'data-placement': side, style: cardStyle },
       h('div', { className: 'dsh-fs-head' },
         h('span', { className: 'dsh-fs-title' }, DISPLAY_NAME),
         h('button', {
@@ -903,13 +993,13 @@ function ComposerQuickEntry(props) {
       /* Only the two skin switches. The effect has no master toggle here either:
          turning the season's particle count to 0 is the off switch, and a second
          switch that silently overrode it made the sliders below lie. */
-      h('div', { className: 'dsh-fs-caption' }, '页面皮肤'),
+      h('div', { className: 'dsh-fs-caption' }, '背景配置'),
       h('div', { className: 'dsh-fs-pair' },
         /* Both switches read the engine's single spec, so this popover and the
            settings page cannot drift apart again. The canvas is a way of
            drawing the skin, so it stays inert while the skin is off. */
         PopToggle({
-          label: '皮肤',
+          label: '纯色背景',
           value: engine.switchIsOn('skin', config),
           onChange: function (v) { write('skin', engine.switchValue('skin', v)); }
         }),
@@ -1060,6 +1150,24 @@ var ARTWORK_CSS = [
      Only the background properties are overridden — content, position, inset,
      height and -webkit-app-region:drag belong to the Host. */
   "[data-windows-titlebar] [" + ARTWORK_ATTR + "=\"frame\"]::before{",
+  "background-image:var(" + ARTWORK_TOKEN + ") !important;",
+  "background-attachment:scroll !important;",
+  "background-size:var(" + ARTWORK_SIZE_TOKEN + ",cover) !important;",
+  "background-position:var(" + ARTWORK_POS_TOKEN + ",center) !important;",
+  "background-repeat:no-repeat !important;",
+  "}",
+  /* The plugin manager's sticky top bar paints its fill with a ::before strip
+     (`[data-plugin-bar]::before { background: var(--dsw-alias-bg-base) }`).
+     There is no element to tag for that fill, so the generic base-surface scan
+     cannot see it: scrolling the plugin list left the top of the page a flat
+     band while the artwork started below it. Tag the bar itself (its own
+     background stays none) and paint the same viewport-aligned picture on the
+     pseudo-element. Its geometry comes from the bar's own rect, which is the
+     pseudo-element's containing block. */
+  "[" + ARTWORK_ATTR + "=\"plugin-bar\"]{",
+  "background-image:none !important;",
+  "}",
+  "[" + ARTWORK_ATTR + "=\"plugin-bar\"]::before{",
   "background-image:var(" + ARTWORK_TOKEN + ") !important;",
   "background-attachment:scroll !important;",
   "background-size:var(" + ARTWORK_SIZE_TOKEN + ",cover) !important;",
@@ -1372,6 +1480,25 @@ function createArtworkSurfaces() {
     return el;
   }
 
+  /* The plugin manager sticks its heading/tabs at the top of the scroll
+     container and paints that strip with `[data-plugin-bar]::before` in
+     --dsw-alias-bg-base. The strip is a pseudo-element, so the generic
+     base-surface scan (which reads an element's own background) never sees it;
+     the header ends up as a flat band after the list scrolls. Tag the Host's
+     data-attributed bar and let ARTWORK_CSS paint its ::before. It is tagged
+     whenever present (the rule only becomes visible once the Host sets
+     data-natural and its ::before exists) so the transition to sticky needs no
+     extra state: changing data-natural is observed below and repaints geometry. */
+  function tagPluginBar(frame) {
+    if (!frame) return;
+    var bars = frame.querySelectorAll("[data-plugin-bar]");
+    for (var i = 0; i < bars.length; i++) {
+      if (bars[i].getAttribute(ARTWORK_ATTR) !== "plugin-bar") {
+        bars[i].setAttribute(ARTWORK_ATTR, "plugin-bar");
+      }
+    }
+  }
+
   function eligible(el, rgb) {
     var rect = el.getBoundingClientRect();
     if (rect.width < window.innerWidth * 0.2 || rect.height < window.innerHeight * 0.3) return false;
@@ -1493,6 +1620,7 @@ function createArtworkSurfaces() {
     tagComposerSeats(frame, phaseAware);
     tagFrame(frame);
     var bottom = tagBottom(frame);
+    tagPluginBar(frame);
 
     /* A semantic base surface still resolves to the active base color after
        the season changes; a coincidental match with another token does not. */
@@ -1520,6 +1648,13 @@ function createArtworkSurfaces() {
          both the tag and its two geometry variables. */
       if (kind === "bottom") {
         if (old !== bottom) untag(old);
+        continue;
+      }
+      /* The plugin bar belongs to whichever page is showing, and its rect moves
+         (and data-natural appears) as the list scrolls. Keep the tag while the
+         Host still renders it as a plugin bar; everything else gets untagged. */
+      if (kind === "plugin-bar") {
+        if (!frame.contains(old) || !old.hasAttribute("data-plugin-bar")) untag(old);
         continue;
       }
       if (!frame.contains(old) || old === sidebar.column || getComputedStyle(old).backgroundColor !== rgb) untag(old);
@@ -1570,6 +1705,7 @@ function createArtworkSurfaces() {
     tagComposerSeats(frame, hostUsesPhaseMarkers());
     tagFrame(frame);
     tagBottom(frame);
+    tagPluginBar(frame);
     var out = [];
     for (var i = 0; i < queue.length; i++) {
       var root = queue[i];
@@ -1678,7 +1814,7 @@ function createArtworkSurfaces() {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["data-phase", "data-content-phase", "data-dockkit-pane-active", "hidden"]
+      attributeFilter: ["data-phase", "data-content-phase", "data-dockkit-pane-active", "hidden", "data-natural", "data-compact"]
     });
     window.addEventListener("resize", onResize);
     watchGeometry();

@@ -1,6 +1,6 @@
 # 四季 · dsh-theme-four-seasons
 
-为 DeepSeek Harness（DSH）提供四季环境特效与主题皮肤：**春樱、夏萤、秋枫、冬雪**。
+为 DeepSeek Harness（DSH）提供四季环境特效与季节性页面背景：**春樱、夏萤、秋枫、冬雪**。
 
 插件包含两部分：跟随季节变化的飘落粒子特效，以及通过 DSH 主题 token
 生效的页面配色与画布背景。它只改变颜色和叠加视觉层，不改变 DSH 的布局。
@@ -10,11 +10,11 @@
 - **四季粒子**：春樱、夏萤、秋枫、冬雪各自的飘落物，含远近两层、落地堆积、
   清理角色、打字时从输入框溅出；密度还会跟随当前会话的 token 流速变化。
   鼠标横向划过底部堆积带会把堆积推开扫走。
-- **页面皮肤**：按季节为页面底色、卡片、对话气泡、输入框、按钮与边框换上
+- **纯色背景**：按季节为页面底色、卡片、对话气泡、输入框、按钮与边框换上
   对应配色，每个季节分别提供浅色与深色两套色板。
 - **画布背景**：把整季景物 SVG 作为背景图叠加在应用框架和左右侧栏上。
-  画布是可单独开关的一种页面皮肤画法，不会改写颜色 token 的语义。
-- **快捷入口**：输入框左侧的季节图标，点开即可切换季节、皮肤、画布背景，
+  画布是可单独开关的一种背景画法，不会改写颜色 token 的语义。
+- **快捷入口**：输入框左侧的季节图标，点开即可切换季节、纯色背景、画布背景，
   快速调整当前季节的常用参数。
 - **昼夜外观**：浅色／深色／跟随系统与 DSH 自带的「设置 → 通用 → 外观」
   读写同一份宿主偏好，在插件里切换也会同步宿主设置。
@@ -58,7 +58,7 @@ dsh plugin add /path/to/dsh-theme-four-seasons   # Windows 用反斜杠路径即
 
 ```bash
 npm pack
-dsh plugin add ./dsh-theme-four-seasons-0.3.3.tgz
+dsh plugin add ./dsh-theme-four-seasons-0.4.0.tgz
 ```
 
 tarball 内含 `lib/client.js`，接收方不需要 Node.js、`npm install` 或构建。
@@ -79,7 +79,7 @@ dsh plugin add github:mxl447676280/dsh-theme-four-seasons
 
 打开 **设置 → 四季**：
 
-- **基础**：选择季节（自动或固定某一季）、页面皮肤开关、画布背景开关、
+- **基础**：选择季节（自动或固定某一季）、纯色背景开关、画布背景开关、
   页面外观、粒子作用范围、正文淡化强度、粒子与弹窗层级、减少动态。
   默认季节按月份自动切换：3–5 月春、6–8 月夏、9–11 月秋、12–2 月冬。
   作用范围三档：「全屏」铺满窗口；「正文淡化」避开文字列；「仅对话区」只在
@@ -87,8 +87,10 @@ dsh plugin add github:mxl447676280/dsh-theme-four-seasons
 - **高级**：顶部先选「正在编辑哪一季」，再调整该季自己的参数。
   这里只切换编辑对象，不会改变当前运行的季节。
 
-输入框左侧的快捷入口提供同样的季节选择、页面外观、皮肤开关和最常用的
+输入框左侧的快捷入口提供同样的季节选择、页面外观、纯色背景开关和最常用的
 逐季滑杆、当前季节的「打字时溅出」滑块，以及「清理堆积」操作。
+新会话中快捷入口的气泡会从按钮右侧展开（垂直居中并夹在视口内）；对话底部
+时仍向上展开。气泡不显示滚动条，完整展示所有控件。
 「打字时溅出」是一个 0–9 的滑块：每敲一个键从输入框上沿溅出这么多粒子，
 拉到最左（0）即关闭，拉到最右（9）是原来的满额。它只影响正在显示的那一季：
 冬季关掉不会让春樱停止飞溅，反之亦然。
@@ -108,11 +110,11 @@ dsh plugin add github:mxl447676280/dsh-theme-four-seasons
 拉到 `0`，该季的粒子、堆积和清理角色都会停止绘制；其他季节不受影响。
 `showQuickEntry` 字段为兼容旧配置保留，快捷入口现在始终显示。
 
-## 画布背景与页面皮肤
+## 画布背景与纯色背景
 
-画布背景是页面皮肤的一种画法，不是独立功能：
+画布背景要配合纯色背景使用：
 
-| 页面皮肤 | 画布背景 | 结果 |
+| 纯色背景 | 画布背景 | 结果 |
 | --- | --- | --- |
 | 关 | 任意 | 使用 DSH 原生配色，粒子仍可运行 |
 | 开 | 关 | 全部季节颜色 token 生效（含共享界面派生色） |
@@ -143,6 +145,10 @@ dsh plugin add github:mxl447676280/dsh-theme-four-seasons
   在输入卡片下沿淡出。这块**不直接铺画布**：画布挂到它的 `::after` 上，再用
   `mask-image` 复刻同一条 36px 渐隐。直接给元素铺图会把宿主的渐变换成一条
   硬边，看起来像贴了一块矩形背景。
+- 插件管理页滚动时会把标题和 tab 吸附到顶部，并用 `.pageBar::before` 铺一层
+  `--dsw-alias-bg-base`。伪元素不在通用扫描里，之前顶部是一条平色带。现在给
+  宿主的 `[data-plugin-bar]` 打标，由它的 `::before` 铺同一张视口对齐的画布；
+  滚动切换 `data-natural` 时也会重新计算几何。
 - 侧栏滚动区底部的渐隐带（`scrollFade`）以渐变到不透明的
   `--dsw-specific-sidebar-fill` 收尾，画布模式下那是一条与页面无关的纯色带。
   这里**不给它铺画布**：它位于侧栏内部，而侧栏本身已经在画同一张图并叠了
@@ -161,10 +167,10 @@ dsh plugin add github:mxl447676280/dsh-theme-four-seasons
   「负的元素坐标」两个自定义属性，各自显示同一张图的不同部分，不再依赖
   祖先有没有 transform。
 
-页面皮肤关闭时，画布背景开关会置灰；原选择会保留，重新开启页面皮肤后恢复。
+纯色背景关闭时，画布背景开关会置灰；原选择会保留，重新开启纯色背景后恢复。
 
 画布的打标完全由 DOM 结构驱动（`data-shell-overlay`、`data-windows-titlebar`、
-`data-composer-seat` 等稳定属性），不依赖宿主带 hash 的 CSS Module 类名；
+`data-composer-seat`、`data-plugin-bar` 等稳定属性），不依赖宿主带 hash 的 CSS Module 类名；
 宿主升级换了类名也不会失效。唯一例外是侧栏的 `scrollFade` 渐隐带：宿主没有
 为它提供 data 属性，只能按类名尾部匹配。若将来改名，那条规则会静默失效，
 表现为侧栏底部重新出现一条纯色带，不会影响其他表面。
@@ -174,15 +180,16 @@ dsh plugin add github:mxl447676280/dsh-theme-four-seasons
 
 ## 颜色覆盖范围
 
-四季各有一套浅色与深色色板，共覆盖 82 个主题 token：页面底色、卡片与浮层、
-对话气泡、输入框、文字、边框、品牌与交互色、代码块、Markdown、共享 chrome 等。
-季节色板会为成功、警告、错误等状态色做低饱和季节适配。
+四季各有一套浅色与深色色板，共 147 个 token：直接覆盖当前 DSH 主题的 145 个
+颜色 token，另有 6 个由宿主从已覆盖变量自动派生。范围包括页面底色、卡片与浮层、
+对话气泡、输入框、文字、边框、品牌与交互色、代码块、Markdown、共享 chrome，
+以及状态色、diff、遮罩、文档预览、插画、图表、onboarding 与 macOS 侧栏玻璃。
 
-以下内容有意保留宿主值：
-
-- 代码和文件 diff 的红绿语义色、空闲状态色；
-- 遮罩、反色边框、文档预览的原始配色；
-- 固定品牌蓝、Deep diving 状态动画、onboarding 渐变和 Shiki 语法高亮。
+**除文字类 token 外，官方颜色 token 都随季节变化。** 文字类仍保留宿主配色以
+保证可读性：`label-*`、Deep diving 状态文字、JSON-tree 语法色、toast 文字与操作
+文字、tooltip 文字、引导页主标题文字等。Shiki 语法高亮同样保留宿主值。
+`--dsw-alias-settings-card-fill/stroke` 与 `appearance-selected-fill` 等由已覆盖
+变量自动派生，因此也跟随季节。
 
 不同主题插件若覆盖相同的 token 会发生覆盖冲突，后加载的生效。
 
@@ -190,7 +197,7 @@ dsh plugin add github:mxl447676280/dsh-theme-four-seasons
 
 - 插件界面可见文案目前主要为简体中文；`locale/en.json` 只提供插件管理页的
   元数据，英文界面下设置页与快捷面板仍显示中文。
-- 页面皮肤在界面中按「跟随当前季节／关闭」的开关使用；逐季配色浓淡在「高级」
+- 纯色背景在界面中按「跟随当前季节／关闭」的开关使用；逐季配色浓淡在「高级」
   中单独调整。
 - 「粒子与弹窗层级 → 压在下」使用 `z-index: 900`。粒子层 portal 到
   `document.body`，若宿主某个浮层的层级低于 900，它仍会盖在那层之上。
@@ -210,6 +217,7 @@ client.template.js        客户端源码模板
 lib/client.js             构建产物（由脚本生成，请勿手改）
 locale/                   插件管理页元数据
 scripts/                  构建与开发期验证脚本
+CHANGELOG.md              逐版本变更记录
 ```
 
 ## 开发
@@ -238,17 +246,51 @@ npm run build          # 重新生成 lib/client.js
     `switchValue()` 读写。
 - 更多迁移与交接说明见 [TRANSFER.md](./TRANSFER.md)。
 
-## 自动发布到 npm
+## 分支与发布流程
+
+两个分支，职责不同：
+
+- **`dev`**：日常开发都提交在这里。
+- **`main`**：发布分支，只接受从 `dev` 的快进合并，不直接在上面开发。
 
 推送到 `main` 会触发 `.github/workflows/publish-npm.yml`：工作流重新构建并核对已提交的
 `lib/client.js`，运行色板对比度检查，然后查询 npm 上是否已有当前版本。版本尚未发布时，
 通过 npm Trusted Publishing（GitHub Actions OIDC）自动发布；版本已存在则跳过。
 
-发布新版本：
+### 发布新版本
 
-1. 修改 `package.json` 的 `version`；
-2. 运行 `npm run build` 并提交构建产物；
-3. 推送到 `main`。
+```bash
+# 1. 在 dev 上改版本号，并同步 CHANGELOG.md 与 README 里的 tarball 文件名
+#    patch：仅修缺陷；minor：配置结构或行为不兼容变更
+
+# 2. 重新构建并提交产物（CI 会校验 lib/client.js 与源码一致）
+npm run build
+npm run verify:scripts
+git add -A && git commit -m "chore: 发布 0.3.4"
+git push origin dev
+
+# 3. 本地快进合并到 main 并推送，触发自动发布
+git checkout main
+git merge --ff-only dev
+git push origin main
+
+# 4. 打 tag 记录这次发布，并推送
+git tag -a v0.3.4 -m "0.3.4"
+git push origin v0.3.4
+
+# 5. 切回 dev 继续开发
+git checkout dev
+```
+
+`git merge --ff-only` 是有意为之：它保证 `main` 永远只是 `dev` 的指针，不产生合并
+提交。若它报 `Not possible to fast-forward`，说明两个分支已经分叉，应先查清原因
+（通常是有人在 `main` 上直接提交了），不要改用普通 `merge` 强行合过去。
+
+**版本号是发布的总开关。** 版本号没提升，CI 会判定「该版本已存在」而跳过
+`npm publish`——工作流仍然是绿的，但 npm 上不会有新代码。
+
+**CI 通过不等于 npm 可查。** 发布日志出现 `+ 包名@版本号` 后，npm 仍可能提示
+「正在处理」，通常一两分钟后才可安装。不要在 CI 刚变绿时就断言发布失败。
 
 npm 包设置中需要配置对应的 GitHub Actions Trusted Publisher，workflow 文件名为
 `publish-npm.yml`，并允许直接 `npm publish`。
@@ -261,7 +303,7 @@ npm 包设置中需要配置对应的 GitHub Actions Trusted Publisher，workflo
   若提示存在，检查 profile 与设置服务的写入权限。
 - **卸载后颜色仍是季节色**：先确认没有其他主题插件覆盖；重启 DSH 即可清除
   宿主缓存的旧 token 层。
-- **画布不显示**：确认页面皮肤与画布背景都已开启，且当前季配色浓度不为 0。
+- **画布不显示**：确认纯色背景与画布背景都已开启，且当前季背景浓度不为 0。
 
 ## 许可
 

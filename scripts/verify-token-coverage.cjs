@@ -1,6 +1,7 @@
-/* Verify that every semantic colour token in the installed DSH theme is either
-   covered by the seasonal palette, derived by the Host from a covered token,
-   or explicitly classified as an intentional non-seasonal exception. */
+/* Verify that every official COLOUR token in the installed DSH theme is either
+   covered by the seasonal palette or derived by the Host from a covered token.
+   Text-colour tokens are the only intentional exception: their exact values are
+   tuned for legibility against many surfaces. */
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -8,50 +9,64 @@ const vm = require("node:vm");
 
 const ROOT = path.resolve(__dirname, "..");
 
-/* Colours whose meaning must not change with the season. */
-const INTENTIONAL = [
-  /* masks and inverted overlay borders */
-  "--dsw-alias-bg-mask-1", "--dsw-alias-bg-mask-2", "--dsw-alias-bg-mask-3",
-  "--dsw-alias-bg-mask-photo", "--dsw-alias-bg-mask-drop",
-  "--dsw-alias-border-inverted", "--dsw-alias-border-inverted2",
-
-  /* document preview keeps the document's own neutral colours */
-  "--dsw-alias-bg-document-preview", "--dsw-alias-bg-document-selection",
+/* Text colours. Everything else that carries a colour must follow the season.
+   The five JSON-tree syntax value colours are text; its hover fill and icon are
+   not and therefore stay in the seasonal palette. `toast-action` is the action
+   link text on a toast and `guide-hero` is the onboarding headline glyph. */
+const TEXT_COLOURS = [
+  "--dsw-alias-brand-text",
+  "--dsw-alias-hovercard-label-primary",
+  "--dsw-alias-hovercard-label-secondary",
+  "--dsw-alias-hovercard-label-tertiary",
+  "--dsw-alias-json-tree-keyword",
+  "--dsw-alias-json-tree-number",
+  "--dsw-alias-json-tree-property",
+  "--dsw-alias-json-tree-punctuation",
+  "--dsw-alias-json-tree-string",
+  "--dsw-alias-label-deep-diving",
+  "--dsw-alias-label-deep-diving-shimmer",
   "--dsw-alias-label-document-preview",
-
-  /* brand-blue labels and the Deep diving status animation */
-  "--dsw-alias-brand-primary-invert", "--dsw-alias-brand-text",
-  "--dsw-alias-brand-primary-new-colorprimary-new-color",
   "--dsw-alias-label-primary-bluish",
-  "--dsw-alias-label-deep-diving", "--dsw-alias-label-deep-diving-shimmer",
-
-  /* semantic states and diff colours */
-  "--dsw-alias-interactive-bg-hover-danger",
-  "--dsw-alias-state-error-secondary", "--dsw-alias-state-idle-primary",
-  "--dsw-alias-state-success-secondary", "--dsw-alias-state-warn-label",
-  "--dsw-alias-state-warn-secondary",
-  "--dsw-alias-code-diff-added", "--dsw-alias-code-diff-deleted",
-  "--dsw-alias-file-diff-added-bg", "--dsw-alias-file-diff-added-gutter",
-  "--dsw-alias-file-diff-added-marker", "--dsw-alias-file-diff-deleted-bg",
-  "--dsw-alias-file-diff-deleted-gutter", "--dsw-alias-file-diff-deleted-marker",
-
-  /* white label on the always-dark toast background */
-  "--dsw-alias-toast-label"
+  "--dsw-alias-state-warn-label",
+  "--dsw-alias-toast-action",
+  "--dsw-alias-toast-label",
+  "--dsw-alias-tooltip-label",
+  "--dsw-specific-guide-hero"
 ];
 
-/* The Host itself defines these from aliases that the seasonal layer overrides. */
+/* The Host itself defines these from aliases that the seasonal layer overrides
+   (they therefore follow the season without a duplicate palette entry). */
 const HOST_DERIVED = [
+  "--dsw-alias-appearance-selected-fill",
   "--dsw-alias-tooltip-key-bg",
   "--dsw-alias-turn-trigger-bg",
-  "--dsw-alias-turn-trigger-bg-hover"
+  "--dsw-alias-turn-trigger-bg-hover",
+  "--dsw-alias-settings-card-fill",
+  "--dsw-alias-settings-card-stroke"
 ];
 
-/* The palette also carries three legacy aliases that the current Host no longer
-   defines. They are kept for third-party consumers and must not hide a gap. */
+/* Colour tokens defined outside design-platform.css: onboarding, the two
+   thinking gradients, and the settings-card material aliases from base.css. */
+const EXTRA_COLOR_TOKENS = [
+  "--dsw-alias-onboarding-accent",
+  "--dsw-alias-onboarding-card-fill",
+  "--dsw-alias-onboarding-secondary-fill",
+  "--dsw-alias-onboarding-checkbox-border",
+  "--dsw-gradient-onboarding-violet-stops",
+  "--dsw-gradient-onboarding-blue-stops",
+  "--dsw-gradient-onboarding-cyan-stops",
+  "--dsw-linear-gradient-think",
+  "--dsw-linear-think-select",
+  "--dsw-alias-settings-card-fill",
+  "--dsw-alias-settings-card-stroke"
+];
+
+/* Two aliases the palette still carries although this Host build no longer
+   defines them. They are kept for third-party consumers and must not hide a
+   gap. */
 const LEGACY_EXTRA = [
-  "--dsw-alias-border-selected",
-  "--dsw-alias-label-on-color",
-  "--dsw-alias-state-error-tertiary"
+  "--dsw-alias-state-error-tertiary",
+  "--dsw-specific-sidebar-nav-item-hover"
 ];
 
 function locateThemeClient() {
@@ -66,10 +81,20 @@ function locateThemeClient() {
   return found;
 }
 
+function designPlatformCss(clientSource) {
+  /* Current bundle shape: the theme package's stylesheet is an inline template
+     in its module meta:
+       "src/styles/design-platform.css":{text:context=>`...`}
+     Older bundles exposed it as: var design_platform_css_default = "..."; */
+  const current = /"src\/styles\/design-platform\.css":\{text:context=>`([\s\S]*?)`\}/.exec(clientSource);
+  if (current) return current[1];
+  const legacy = /var design_platform_css_default = ("(?:[^"\\]|\\.)*");/.exec(clientSource);
+  if (legacy) return JSON.parse(legacy[1]);
+  throw new Error("宿主主题包里没有 design-platform 样式");
+}
+
 function hostColorTokens(clientSource) {
-  const match = /var design_platform_css_default = ("(?:[^"\\]|\\.)*");/.exec(clientSource);
-  if (!match) throw new Error("宿主主题包里没有 design-platform 样式");
-  const css = JSON.parse(match[1]);
+  const css = designPlatformCss(clientSource);
   const blocks = css.split("}").map(function (part) {
     const open = part.indexOf("{");
     if (open === -1) return null;
@@ -87,9 +112,32 @@ function hostColorTokens(clientSource) {
     return block.selector === "body[data-ds-dark-theme]" && block.declarations["--dsw-alias-bg-base"] !== undefined;
   });
   if (!light || !dark) throw new Error("未找到宿主的浅色/深色 alias 块");
-  const names = Object.keys(light.declarations).filter(function (name) { return name.startsWith("--dsw-"); });
-  const darkNames = Object.keys(dark.declarations).filter(function (name) { return name.startsWith("--dsw-"); });
-  return { names: names, darkNames: darkNames };
+
+  function namesOf(block) {
+    return Object.keys(block.declarations).filter(function (name) {
+      /* --dsw-static-* are the raw design ramp, not skin tokens. */
+      return name.startsWith("--dsw-") && !name.startsWith("--dsw-static-");
+    });
+  }
+  const lightNames = namesOf(light);
+  const darkNames = namesOf(dark);
+  const darwin = new Set();
+  blocks.forEach(function (block) {
+    if (block.selector.indexOf("darwin") === -1) return;
+    namesOf(block).forEach(function (name) { darwin.add(name); });
+  });
+
+  const all = new Set(lightNames);
+  darkNames.forEach(function (name) { all.add(name); });
+  darwin.forEach(function (name) { all.add(name); });
+  EXTRA_COLOR_TOKENS.forEach(function (name) { all.add(name); });
+
+  return {
+    names: Array.from(all).sort(),
+    lightNames: lightNames.slice().sort(),
+    darkNames: darkNames.slice().sort(),
+    darwinNames: Array.from(darwin).sort()
+  };
 }
 
 const paletteSource = fs.readFileSync(path.join(ROOT, "lib", "seasons-palette.js"), "utf8");
@@ -106,7 +154,7 @@ const hostSet = new Set(host.names);
 const missing = host.names.filter(function (name) { return !paletteSet.has(name); }).sort();
 const extra = paletteNames.filter(function (name) { return !hostSet.has(name); }).sort();
 const missingSet = new Set(missing);
-const intentional = INTENTIONAL.filter(function (name) { return missingSet.has(name); }).sort();
+const text = TEXT_COLOURS.filter(function (name) { return missingSet.has(name); }).sort();
 const derived = HOST_DERIVED.filter(function (name) { return missingSet.has(name); }).sort();
 let ok = true;
 
@@ -131,19 +179,25 @@ for (const season of seasons) {
   }
 }
 
-if (host.names.length !== host.darkNames.length
-  || host.names.some(function (name) { return !host.darkNames.includes(name); })) {
+if (host.lightNames.length !== host.darkNames.length
+  || host.lightNames.some(function (name) { return !host.darkNames.includes(name); })) {
   ok = false;
   console.log("FAIL 宿主浅色/深色 alias 键集不一致");
 }
 for (const name of missing) {
-  if (!intentional.includes(name) && !derived.includes(name)) {
+  if (!text.includes(name) && !derived.includes(name)) {
     ok = false;
-    console.log("FAIL 未分类的宿主 token:", name);
+    console.log("FAIL 未覆盖的非文字 colour token:", name);
   }
 }
-for (const name of intentional) {
-  if (paletteSet.has(name)) { ok = false; console.log("FAIL 已覆盖但被列为保留:", name); }
+for (const name of text) {
+  if (paletteSet.has(name)) { ok = false; console.log("FAIL 已覆盖但被列为文字保留:", name); }
+}
+for (const name of TEXT_COLOURS) {
+  if (paletteSet.has(name)) { ok = false; console.log("FAIL 色板不应覆盖文字 token:", name); }
+}
+for (const name of derived) {
+  if (paletteSet.has(name)) { ok = false; console.log("FAIL 已覆盖但被列为自动派生:", name); }
 }
 for (const name of extra) {
   if (!LEGACY_EXTRA.includes(name)) console.log("提示 额外的非宿主 token:", name);
@@ -152,11 +206,12 @@ for (const name of LEGACY_EXTRA) {
   if (!paletteSet.has(name)) { ok = false; console.log("FAIL 旧 token 不在色板:", name); }
 }
 
-console.log("宿主语义 alias:", host.names.length, "（浅/深成对）");
+const darwinOnly = host.darwinNames.filter(function (name) { return !host.lightNames.includes(name); });
+console.log("官方语义色 token:", host.names.length, "（通用浅/深", host.lightNames.length, "+ darwin 专属", darwinOnly.length, "+ 其他样式表", EXTRA_COLOR_TOKENS.length, "）");
 console.log("四季色板:", paletteNames.length, "token × 4 季 × light/dark");
-console.log("直接覆盖宿主:", host.names.length - missing.length, "/", host.names.length);
+console.log("直接覆盖:", host.names.length - missing.length, "/", host.names.length);
+console.log("文字类保留:", text.length, text.join(", "));
 console.log("宿主自动派生:", derived.length, derived.join(", "));
-console.log("有意保留:", intentional.length);
-console.log("兼容旧 token:", extra.length, extra.join(", "));
-console.log(ok ? "\n通过：宿主 token 全部有归属，四季与深浅键集完整。" : "\n存在问题");
+console.log("色板中不在本版本 host 集合的兼容项:", extra.length, extra.join(", "));
+console.log(ok ? "\n通过：官方非文字颜色 token 全部有季节归属，四季与深浅键集完整。" : "\n存在问题");
 process.exit(ok ? 0 : 1);

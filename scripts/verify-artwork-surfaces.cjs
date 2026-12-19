@@ -160,11 +160,18 @@ frame.appendChild(overlay);
 const scheduled = [];
 const observers = [];
 const resizeObservers = [];
+/* Code under test writes the canvas stylesheet into a new <style> node.
+   Keep the nodes so CSS assertions inspect what the browser would receive. */
+const createdStyles = [];
 
 const documentStub = {
   body: body,
   documentElement: new El("html", {}),
-  createElement: function (tag) { return new El(tag, {}); },
+  createElement: function (tag) {
+    const el = new El(tag, {});
+    if (tag === "style") createdStyles.push(el);
+    return el;
+  },
   head: { appendChild: function () {} },
   getElementById: function (id) {
     let found = null;
@@ -466,6 +473,47 @@ check("新底部行接管 bottom", tagOf(rebuiltBand) === "bottom", String(tagOf
    a node still in the tree would paint a second band. */
 check("文档里同时只有一个 bottom 标记", tags().bottom === 1, JSON.stringify(tags()));
 
+console.log("\nL2. 插件页 sticky 顶栏的 ::before 铺同一张画布");
+/* The plugin manager paints its sticky heading bar with
+   `[data-plugin-bar]::before` in --dsw-alias-bg-base. That strip is a pseudo
+   element: the generic base-surface scan cannot see it, so before this fix
+   the top of the scrolled plugin list was a flat band. */
+const pluginBar = new El("div", { attrs: { "data-plugin-bar": "" } });
+pluginBar.rect = { left: 260, top: 32, width: 1020, height: 64 };
+mainCol.appendChild(pluginBar);
+artworkObserver.callback([{ type: "childList", addedNodes: [pluginBar] }]);
+flushScheduled();
+check("插件页顶栏 = plugin-bar", tagOf(pluginBar) === "plugin-bar", String(tagOf(pluginBar)));
+const artworkCss = createdStyles.filter(function (node) {
+  return typeof node.textContent === "string" && node.textContent.indexOf("data-dsh-four-seasons-art") !== -1;
+}).pop();
+check("已写入画布样式表", !!artworkCss, "styles=" + createdStyles.length);
+check("顶栏元素自身不铺图（由 ::before 铺）",
+  !!artworkCss && artworkCss.textContent.indexOf('[data-dsh-four-seasons-art="plugin-bar"]{background-image:none !important;}') !== -1,
+  "missing plugin-bar own-background override");
+const barBeforeAt = artworkCss ? artworkCss.textContent.indexOf('[data-dsh-four-seasons-art="plugin-bar"]::before{') : -1;
+check("plugin-bar::before 铺同一张画布", barBeforeAt !== -1
+  && artworkCss.textContent.slice(barBeforeAt, barBeforeAt + 500).indexOf("background-image:var(--dsh-four-seasons-artwork) !important") !== -1,
+  String(barBeforeAt));
+check("插件顶栏在不 sticky 时也拿到视口几何",
+  pluginBar.style.getPropertyValue("--dsh-four-seasons-art-position") === "-260px -32px",
+  pluginBar.style.getPropertyValue("--dsh-four-seasons-art-position"));
+/* Sticky turns data-natural on; the bar's rect moves to the viewport top and
+   the geometry must be retaken, or the picture rides 32px off from the rest. */
+pluginBar.setAttribute("data-natural", "");
+pluginBar.rect = { left: 260, top: 0, width: 1020, height: 64 };
+artworkObserver.callback([{ type: "attributes", target: pluginBar, attributeName: "data-natural" }]);
+flushScheduled();
+check("data-natural 进入属性观察过滤", artworkObserver.options.attributeFilter.indexOf("data-natural") !== -1,
+  JSON.stringify(artworkObserver.options.attributeFilter));
+check("吸附后几何重算到视口顶部",
+  pluginBar.style.getPropertyValue("--dsh-four-seasons-art-position") === "-260px 0px",
+  pluginBar.style.getPropertyValue("--dsh-four-seasons-art-position"));
+check("顶栏与主列共用视口尺寸",
+  pluginBar.style.getPropertyValue("--dsh-four-seasons-art-size")
+    === mainCol.style.getPropertyValue("--dsh-four-seasons-art-size"),
+  pluginBar.style.getPropertyValue("--dsh-four-seasons-art-size"));
+
 console.log("\nM. macOS 从干净 DOM 出发：Windows 专属分支一个都不进入");
 /* The platform does not change at runtime, so this does not model a switch:
    it models a Mac that has never seen the Windows branch. Starting from tags
@@ -491,7 +539,7 @@ check("macOS 不把透明内层根打标（不压平 vibrancy）",
 console.log("\nJ. 卸载后标记、几何变量与样式节点全部清除");
 disposers.forEach(function (dispose) { dispose(); });
 check("没有任何残留标记", Object.keys(tags()).length === 0, JSON.stringify(tags()));
-const leftovers = [sidebarCol, mainCol, composerSeat, fadeBand].filter(function (el) {
+const leftovers = [sidebarCol, mainCol, composerSeat, fadeBand, pluginBar].filter(function (el) {
   return el.style.getPropertyValue("--dsh-four-seasons-art-size") !== ""
     || el.style.getPropertyValue("--dsh-four-seasons-art-position") !== "";
 });
